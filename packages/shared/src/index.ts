@@ -29,3 +29,93 @@ export type Workflow = { requestId:string; customerId:string; dryRun:boolean; st
 export const canonicalPlan = (p:Pick<DeletionPlan,'requestId'|'customerId'|'items'>) => JSON.stringify({requestId:p.requestId,customerId:p.customerId,items:p.items.map(({id,system,table,classification,fields,dependencyIds,action})=>({id,system,table,classification,fields,dependencyIds,action}))});
 export const hashPlan = (canonical:string) => createHash('sha256').update(canonical).digest('hex');
 export const event = (stage:Stage, requestId:string, message:string, extra:Partial<AuditEvent>={ }, previousHash='GENESIS'):AuditEvent => {const id=randomUUID(),at=new Date().toISOString(),sequence=extra.sequence??0; const body=JSON.stringify({id,at,stage,sequence,actor:extra.actor??'system',message,requestId,planHash:extra.planHash??null,previousHash}); return {id,at,stage,sequence,actor:extra.actor??'system',message,requestId,planHash:extra.planHash,details:extra.details,previousHash,eventHash:hashPlan(body)};};
+
+// --- Merkle Cryptographic Primitives ---
+export const hashLeaf = (data: unknown): string => {
+  const content = typeof data === 'string' ? data : JSON.stringify(data);
+  return createHash('sha256').update(Buffer.concat([Buffer.from([0x00]), Buffer.from(content, 'utf8')])).digest('hex');
+};
+
+export const hashInternal = (left: string, right: string): string => {
+  return createHash('sha256').update(Buffer.concat([Buffer.from([0x01]), Buffer.from(left, 'hex'), Buffer.from(right, 'hex')])).digest('hex');
+};
+
+export type MerkleProof = {
+  leaf: string;
+  leafIndex: number;
+  totalLeaves: number;
+  proof: string[];
+  root: string;
+};
+
+export class MerkleTree {
+  private leaves: string[];
+  private layers: string[][] = [];
+
+  constructor(leaves: string[]) {
+    this.leaves = leaves.length > 0 ? leaves : [hashLeaf('EMPTY_TREE')];
+    this.build();
+  }
+
+  private build(): void {
+    let current = [...this.leaves];
+    this.layers = [current];
+    while (current.length > 1) {
+      const next: string[] = [];
+      for (let i = 0; i < current.length; i += 2) {
+        if (i + 1 < current.length) {
+          next.push(hashInternal(current[i], current[i + 1]));
+        } else {
+          next.push(hashInternal(current[i], current[i]));
+        }
+      }
+      current = next;
+      this.layers.push(current);
+    }
+  }
+
+  getRoot(): string {
+    return this.layers[this.layers.length - 1][0];
+  }
+
+  getProof(leafIndex: number): MerkleProof {
+    if (leafIndex < 0 || leafIndex >= this.leaves.length) {
+      throw new Error(`Leaf index ${leafIndex} out of bounds (total: ${this.leaves.length})`);
+    }
+    const proof: string[] = [];
+    let idx = leafIndex;
+    for (let layerIdx = 0; layerIdx < this.layers.length - 1; layerIdx++) {
+      const layer = this.layers[layerIdx];
+      const isRightNode = idx % 2 === 1;
+      const pairIdx = isRightNode ? idx - 1 : idx + 1;
+      if (pairIdx < layer.length) {
+        proof.push(layer[pairIdx]);
+      } else {
+        proof.push(layer[idx]);
+      }
+      idx = Math.floor(idx / 2);
+    }
+    return {
+      leaf: this.leaves[leafIndex],
+      leafIndex,
+      totalLeaves: this.leaves.length,
+      proof,
+      root: this.getRoot(),
+    };
+  }
+
+  static verifyProof(proofData: MerkleProof): boolean {
+    let current = proofData.leaf;
+    let idx = proofData.leafIndex;
+    for (const sibling of proofData.proof) {
+      if (idx % 2 === 1) {
+        current = hashInternal(sibling, current);
+      } else {
+        current = hashInternal(current, sibling);
+      }
+      idx = Math.floor(idx / 2);
+    }
+    return current === proofData.root;
+  }
+}
+
