@@ -10,6 +10,41 @@ export const canTransition=(from:WorkflowState,to:WorkflowState)=>transitions[fr
 export const assertTransition=(from:WorkflowState,to:WorkflowState)=>{if(!canTransition(from,to)) throw new Error(`Invalid workflow transition: ${from} -> ${to}`); return to;};
 export const Classification = z.enum(['deletable','anonymize','retain']);
 export type Classification = z.infer<typeof Classification>;
+
+// --- Statutory Compliance Frameworks ---
+export const ComplianceFramework = z.enum(['GDPR', 'CCPA', 'CPRA', 'LGPD', 'HIPAA', 'PIPEDA']);
+export type ComplianceFramework = z.infer<typeof ComplianceFramework>;
+
+export type ComplianceMetadata = {
+  framework: ComplianceFramework;
+  jurisdiction: string;
+  statutoryReference: string;
+  maxResponseDays: number;
+};
+
+export const COMPLIANCE_REGIMES: Record<ComplianceFramework, ComplianceMetadata> = {
+  GDPR: { framework: 'GDPR', jurisdiction: 'EU / EEA', statutoryReference: 'GDPR Art. 17 (Right to Erasure)', maxResponseDays: 30 },
+  CCPA: { framework: 'CCPA', jurisdiction: 'California, US', statutoryReference: 'Cal. Civ. Code § 1798.105', maxResponseDays: 45 },
+  CPRA: { framework: 'CPRA', jurisdiction: 'California, US', statutoryReference: 'Cal. Civ. Code § 1798.106', maxResponseDays: 45 },
+  LGPD: { framework: 'LGPD', jurisdiction: 'Brazil', statutoryReference: 'Lei Geral de Proteção de Dados Art. 18, VI', maxResponseDays: 15 },
+  HIPAA: { framework: 'HIPAA', jurisdiction: 'United States', statutoryReference: '45 CFR § 164.526 / Privacy Rule Exemptions', maxResponseDays: 60 },
+  PIPEDA: { framework: 'PIPEDA', jurisdiction: 'Canada', statutoryReference: 'PIPEDA Schedule 1, Principle 4.9', maxResponseDays: 30 },
+};
+
+export const getComplianceMetadata = (framework: ComplianceFramework): ComplianceMetadata => {
+  return COMPLIANCE_REGIMES[framework] ?? COMPLIANCE_REGIMES.GDPR;
+};
+
+export type LegalHold = {
+  id: string;
+  customerId: string;
+  reason: string;
+  statutoryBasis: string;
+  scope: string[];
+  createdAt: string;
+  expiresAt?: string;
+  active: boolean;
+};
 export const requestSchema = z.object({ customerId:z.string().regex(/^CUST-\d{4}$/), reason:z.string().min(8), requestedBy:z.string().min(1).max(120).default('operator'), scope:z.enum(['customer_personal_data','customer_all_data']).default('customer_personal_data'), createdAt:z.string().datetime().optional(), status:z.enum(['REQUEST_CREATED','DISCOVERING','COMPLETED','REJECTED']).default('REQUEST_CREATED'), dryRun:z.boolean().default(true) });
 export type DeletionRequest = z.infer<typeof requestSchema>;
 export const workflowResponseSchema=z.object({requestId:z.string().uuid(),customerId:z.string(),dryRun:z.boolean(),stage:Stage,state:WorkflowState.optional(),status:z.enum(['awaiting_approval','ready','executed','blocked']),plan:z.object({hash:z.string().length(64),status:z.string()}),assets:z.array(z.object({id:z.string(),system:z.string(),table:z.string(),label:z.string(),classification:Classification,fields:z.array(z.string()),dependencyIds:z.array(z.string()),risk:z.enum(['low','medium','high']),count:z.number()})),events:z.array(z.unknown()),persistence:z.object({status:z.enum(['pending','persisted','failed']),error:z.string().optional()}).optional()});
