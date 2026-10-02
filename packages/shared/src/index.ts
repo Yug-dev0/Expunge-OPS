@@ -61,6 +61,30 @@ export type ExecutionResult={actionId:string;status:'completed'|'failed'|'skippe
 export type VerificationResult={system:string;remainingMatches:number;verified:boolean;details:string};
 export type AuditEvent = { id:string; at:string; stage:Stage; sequence:number; actor:'system'|'operator'|'policy-engine'|'connector'; message:string; requestId:string; planHash?:string; details?:Record<string,unknown>; previousHash:string; eventHash:string };
 export type Workflow = { requestId:string; customerId:string; dryRun:boolean; stage:Stage; state?:WorkflowState; status:'awaiting_approval'|'ready'|'executed'|'blocked'; plan:DeletionPlan; assets:Asset[]; blastRadius:{systems:number; records:number; retained:number; anonymized:number; deletable:number}; events:AuditEvent[]; persistence?:{status:'pending'|'persisted'|'failed';error?:string}; approval?:{token:string; expiresAt:string; used:boolean; planHash:string; approvedBy?:string; approvedAt?:string}; request?:{reason:string;requestedBy:string;createdAt:string;scope:string}; dependencies?:Dependency[]; sandbox?:SandboxVerification & {fixtureHash?:string;simulations?:SimulationReport[]}; sandboxPassed?:boolean; backup?:unknown; backupVerified?:boolean; backupChecks?:{system:string;verified:boolean;reason:string;checked:number}[]; backupFailures?:string[]; executionStartedAt?:string; executionCompletedAt?:string; executionResults?:ExecutionResult[]; verification?:{postgres:boolean;minio:boolean;remainingMatches:number;results?:VerificationResult[]}; rejection?:{rejectedBy:string;rejectedAt:string;reason?:string} };
+// --- Canonical JSON (RFC 8785 Compatible) ---
+export const canonicalJson = (value: unknown): string => {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const sortedKeys = Object.keys(obj).sort();
+  const entries: string[] = [];
+  for (const key of sortedKeys) {
+    const val = obj[key];
+    if (val !== undefined && typeof val !== 'function' && typeof val !== 'symbol') {
+      entries.push(`${JSON.stringify(key)}:${canonicalJson(val)}`);
+    }
+  }
+  return `{${entries.join(',')}}`;
+};
+
+export const hashCanonical = (value: unknown): string => {
+  return createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+};
+
 export const canonicalPlan = (p:Pick<DeletionPlan,'requestId'|'customerId'|'items'>) => JSON.stringify({requestId:p.requestId,customerId:p.customerId,items:p.items.map(({id,system,table,classification,fields,dependencyIds,action})=>({id,system,table,classification,fields,dependencyIds,action}))});
 export const hashPlan = (canonical:string) => createHash('sha256').update(canonical).digest('hex');
 export const event = (stage:Stage, requestId:string, message:string, extra:Partial<AuditEvent>={ }, previousHash='GENESIS'):AuditEvent => {const id=randomUUID(),at=new Date().toISOString(),sequence=extra.sequence??0; const body=JSON.stringify({id,at,stage,sequence,actor:extra.actor??'system',message,requestId,planHash:extra.planHash??null,previousHash}); return {id,at,stage,sequence,actor:extra.actor??'system',message,requestId,planHash:extra.planHash,details:extra.details,previousHash,eventHash:hashPlan(body)};};
