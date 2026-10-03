@@ -135,6 +135,84 @@ export type MerkleProof = {
   root: string;
 };
 
+// --- RFC-7807 Structured Problem Details & Error Hierarchy ---
+export type ProblemDetails = {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  instance?: string;
+  code: string;
+  timestamp: string;
+  invalidParams?: Array<{ name: string; reason: string }>;
+};
+
+export class ExpungeError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly detail: string;
+  readonly instance?: string;
+  readonly timestamp: string;
+
+  constructor(status: number, code: string, message: string, instance?: string) {
+    super(message);
+    this.name = this.constructor.name;
+    this.status = status;
+    this.code = code;
+    this.detail = message;
+    this.instance = instance;
+    this.timestamp = new Date().toISOString();
+  }
+
+  toProblemDetails(): ProblemDetails {
+    return {
+      type: `https://expungeops.dev/errors/${this.code.toLowerCase().replace(/_/g, '-')}`,
+      title: this.name,
+      status: this.status,
+      detail: this.detail,
+      instance: this.instance,
+      code: this.code,
+      timestamp: this.timestamp,
+    };
+  }
+}
+
+export class PlanIntegrityError extends ExpungeError {
+  constructor(message = 'Plan hash does not match canonical payload', instance?: string) {
+    super(409, 'PLAN_INTEGRITY_MISMATCH', message, instance);
+  }
+}
+
+export class ApprovalExpiredError extends ExpungeError {
+  constructor(message = 'Approval token has expired or is invalid', instance?: string) {
+    super(401, 'APPROVAL_TOKEN_EXPIRED', message, instance);
+  }
+}
+
+export class LegalHoldConflictError extends ExpungeError {
+  constructor(message = 'Active legal hold prevents erasure of protected records', instance?: string) {
+    super(422, 'LEGAL_HOLD_CONFLICT', message, instance);
+  }
+}
+
+export class RehearsalFailedError extends ExpungeError {
+  constructor(message = 'Sandbox rehearsal detected constraint or cascade violations', instance?: string) {
+    super(422, 'REHEARSAL_HARMFUL', message, instance);
+  }
+}
+
+export class VerificationMismatchError extends ExpungeError {
+  constructor(message = 'Post-execution rescan detected lingering customer data', instance?: string) {
+    super(500, 'VERIFICATION_RESIDUAL_DETECTED', message, instance);
+  }
+}
+
+export class RateLimitExceededError extends ExpungeError {
+  constructor(message = 'Destructive rate limit exceeded for execution window', instance?: string) {
+    super(429, 'RATE_LIMIT_EXCEEDED', message, instance);
+  }
+}
+
 export class MerkleTree {
   private leaves: string[];
   private layers: string[][] = [];
