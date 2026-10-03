@@ -57,6 +57,34 @@ export type DeletionPlan = { id:string; requestId:string; customerId:string; cre
 export type SimulationReport={system:string;mode:'dataset-clone'|'transaction-rollback'|'object-listing';checks:string[];failures:string[];warnings:string[];affected:number;residualAfter:number};
 export type SandboxVerification={id:string;planHash:string;status:'passed'|'failed';tests:string[];warnings:string[];failures:string[];executedAt:string};
 export type Approval={id:string;planHash:string;approvedBy:string;approvedAt:string;expiresAt:string;status:'pending'|'approved'|'used'|'expired'|'rejected';singleUse:true};
+
+// --- Dual-Control Multi-Signatory Governance ---
+export const SignatoryRole = z.enum(['privacy_officer', 'security_lead', 'legal_counsel', 'system_admin']);
+export type SignatoryRole = z.infer<typeof SignatoryRole>;
+
+export type SignatureVote = {
+  signatoryId: string;
+  role: SignatoryRole;
+  decision: 'approve' | 'reject';
+  timestamp: string;
+  signatureHash: string;
+  comment?: string;
+};
+
+export type DualControlQuorum = {
+  requiredSignatures: number;
+  mandatoryRoles: SignatoryRole[];
+  votes: SignatureVote[];
+  quorumSatisfied: boolean;
+};
+
+export const verifyQuorum = (quorum: DualControlQuorum): { satisfied: boolean; missingRoles: SignatoryRole[]; approvedCount: number } => {
+  const approvals = quorum.votes.filter(v => v.decision === 'approve');
+  const distinctApprovedRoles = new Set(approvals.map(v => v.role));
+  const missingRoles = quorum.mandatoryRoles.filter(role => !distinctApprovedRoles.has(role));
+  const satisfied = approvals.length >= quorum.requiredSignatures && missingRoles.length === 0;
+  return { satisfied, missingRoles, approvedCount: approvals.length };
+};
 export type ExecutionResult={actionId:string;status:'completed'|'failed'|'skipped';startedAt:string;completedAt:string;affectedRecords:number;error?:string};
 export type VerificationResult={system:string;remainingMatches:number;verified:boolean;details:string};
 export type AuditEvent = { id:string; at:string; stage:Stage; sequence:number; actor:'system'|'operator'|'policy-engine'|'connector'; message:string; requestId:string; planHash?:string; details?:Record<string,unknown>; previousHash:string; eventHash:string };
