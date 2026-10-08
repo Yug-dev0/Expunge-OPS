@@ -44,6 +44,44 @@ export const RETENTION_POLICY: {version: string; rules: RetentionRule[]} = {
 
 export const actionForClassification = (classification: Classification): PlanAction => classification === 'deletable' ? 'delete' : classification === 'anonymize' ? 'redact' : 'retain';
 
+export type DynamicPredicate = (context: { tenantId?: string; customerId?: string; createdAt?: string; tags?: string[] }) => boolean;
+
+export type CustomRetentionRule = RetentionRule & {
+  id?: string;
+  predicate?: DynamicPredicate;
+  priority?: number;
+};
+
+export class RetentionRuleRegistry {
+  private customRules: CustomRetentionRule[] = [];
+
+  registerRule(rule: CustomRetentionRule): void {
+    this.customRules.push(rule);
+    this.customRules.sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  }
+
+  evaluate(
+    system: string,
+    resource: string,
+    context?: { tenantId?: string; customerId?: string; createdAt?: string; tags?: string[]; framework?: ComplianceFramework }
+  ): RetentionRule {
+    for (const rule of this.customRules) {
+      if (rule.system === system && rule.resource === resource) {
+        if (!rule.predicate || (context && rule.predicate(context))) {
+          return rule;
+        }
+      }
+    }
+    return ruleFor(system, resource, context?.framework);
+  }
+
+  clear(): void {
+    this.customRules = [];
+  }
+}
+
+export const globalRuleRegistry = new RetentionRuleRegistry();
+
 /** Unknown resources are retained and flagged for review: the safe default is never to delete what the policy does not name. */
 export function ruleFor(system: string, resource: string, framework?: ComplianceFramework): RetentionRule {
   if (framework) {
