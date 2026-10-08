@@ -1,4 +1,52 @@
-import {type DeletionAction,type WorkflowState} from '../../../packages/shared/src/index.js';
+import {type DeletionAction,type WorkflowState, type LegalHold, LegalHoldConflictError} from '../../../packages/shared/src/index.js';
+
+export class LegalHoldRegistry {
+  private holds: Map<string, LegalHold> = new Map();
+
+  addHold(hold: LegalHold): void {
+    this.holds.set(hold.id, { ...hold, active: true });
+  }
+
+  releaseHold(holdId: string): boolean {
+    const hold = this.holds.get(holdId);
+    if (!hold) return false;
+    hold.active = false;
+    return true;
+  }
+
+  getActiveHoldsForCustomer(customerId: string): LegalHold[] {
+    const now = new Date();
+    return Array.from(this.holds.values()).filter(h => {
+      if (!h.active || h.customerId !== customerId) return false;
+      if (h.expiresAt && new Date(h.expiresAt) < now) return false;
+      return true;
+    });
+  }
+
+  isResourceUnderHold(customerId: string, resource: string): { underHold: boolean; activeHolds: LegalHold[] } {
+    const customerHolds = this.getActiveHoldsForCustomer(customerId);
+    const matching = customerHolds.filter(h => h.scope.includes('*') || h.scope.includes(resource));
+    return {
+      underHold: matching.length > 0,
+      activeHolds: matching,
+    };
+  }
+
+  assertNoLegalHold(customerId: string, resource: string): void {
+    const check = this.isResourceUnderHold(customerId, resource);
+    if (check.underHold) {
+      const reasons = check.activeHolds.map(h => `${h.reason} (${h.statutoryBasis})`).join(', ');
+      throw new LegalHoldConflictError(`Resource '${resource}' is locked under legal hold for ${customerId}: ${reasons}`);
+    }
+  }
+
+  clear(): void {
+    this.holds.clear();
+  }
+}
+
+export const globalLegalHoldRegistry = new LegalHoldRegistry();
+
 export type PolicyInput={state:WorkflowState;dryRun?:boolean;discoveryComplete:boolean;dependenciesComplete:boolean;planExists:boolean;sandboxPassed:boolean;backupPassed:boolean;blastRadiusCalculated:boolean;policyApproved:boolean;humanApproved:boolean;planHashMatches:boolean;approvalValid:boolean};
 export function assertReadyForExecution(i:PolicyInput){const failures:string[]=[];if(i.dryRun)failures.push('dry-run request cannot execute destructive operations');if(i.state!=='APPROVED')failures.push('workflow is not APPROVED');if(!i.discoveryComplete)failures.push('discovery incomplete');if(!i.dependenciesComplete)failures.push('dependency analysis incomplete');if(!i.planExists)failures.push('deletion plan missing');if(!i.sandboxPassed)failures.push('sandbox verification failed');if(!i.backupPassed)failures.push('backup verification failed');if(!i.blastRadiusCalculated)failures.push('blast radius missing');if(!i.policyApproved)failures.push('policy engine has not approved');if(!i.humanApproved)failures.push('human approval missing');if(!i.planHashMatches)failures.push('plan hash mismatch');if(!i.approvalValid)failures.push('approval invalid, expired, or used');if(failures.length)throw new Error(`Execution blocked: ${failures.join('; ')}`);return true;}
 export function validateAction(action:DeletionAction){if(!action.selector||/[;']/.test(action.selector))throw new Error('Structured selector required; arbitrary SQL is forbidden');if(action.actionType==='delete'&&!action.reversible&&action.risk==='high'&&!action.verification)throw new Error('High-risk deletion requires verification criteria');return action;}
