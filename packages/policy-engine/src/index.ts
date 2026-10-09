@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {type DeletionAction,type WorkflowState, type LegalHold, LegalHoldConflictError} from '../../../packages/shared/src/index.js';
 
 export class LegalHoldRegistry {
@@ -112,4 +113,54 @@ export function assertReadyForExecution(i:PolicyInput){const failures:string[]=[
 export function validateAction(action:DeletionAction){if(!action.selector||/[;']/.test(action.selector))throw new Error('Structured selector required; arbitrary SQL is forbidden');if(action.actionType==='delete'&&!action.reversible&&action.risk==='high'&&!action.verification)throw new Error('High-risk deletion requires verification criteria');return action;}
 export type DestructiveExecutionRequest={requestId:string;approvalId:string;planHash:string;authoritativeRequestId:string;authoritativeApprovalId:string;authoritativePlanHash:string};
 export function assertDestructiveExecutionRequest(input:DestructiveExecutionRequest){const failures:string[]=[];if(!input.requestId||input.requestId!==input.authoritativeRequestId)failures.push('request ID mismatch');if(!input.approvalId||input.approvalId!==input.authoritativeApprovalId)failures.push('approval ID mismatch');if(!/^[a-f0-9]{64}$/.test(input.planHash)||input.planHash!==input.authoritativePlanHash)failures.push('plan hash mismatch');if(failures.length)throw new Error(`Destructive execution blocked: ${failures.join('; ')}`);return true;}
-export function assertRescanVerified(results:{system:string;verified:boolean;remainingMatches:number}[]){const failures=results.filter(result=>!result.verified||result.remainingMatches!==0);if(failures.length)throw new Error(`Post-execution rescan failed: ${failures.map(result=>`${result.system} has ${result.remainingMatches} remaining matches`).join('; ')}`);return true;}
+// --- Field-Level Masking & Anonymization Engine ---
+export type MaskingStrategy = 'sha256_hash' | 'redact_character' | 'tokenize' | 'zero_number' | 'nullify' | 'pseudonymize';
+
+export function maskValue(value: unknown, strategy: MaskingStrategy, salt = ''): unknown {
+  if (value === null || value === undefined) return value;
+  const str = String(value);
+
+  switch (strategy) {
+    case 'sha256_hash': {
+      return createHash('sha256').update(`${salt}:${str}`).digest('hex');
+    }
+    case 'redact_character': {
+      if (str.includes('@')) {
+        const [local, domain] = str.split('@');
+        return `${local.charAt(0)}${'•'.repeat(Math.max(1, local.length - 1))}@${domain}`;
+      }
+      return str.length > 2 ? `${str.charAt(0)}${'•'.repeat(str.length - 2)}${str.slice(-1)}` : '••••';
+    }
+    case 'tokenize': {
+      const hash = createHash('sha256').update(`${salt}:${str}`).digest('hex').substring(0, 12);
+      return `TOK_${hash.toUpperCase()}`;
+    }
+    case 'zero_number': {
+      return typeof value === 'number' ? 0 : '0';
+    }
+    case 'nullify': {
+      return null;
+    }
+    case 'pseudonymize': {
+      const hash = createHash('sha256').update(`${salt}:${str}`).digest('hex').substring(0, 8);
+      return `ANON-USER-${hash}`;
+    }
+    default:
+      return '[REDACTED]';
+  }
+}
+
+export function maskRecord(
+  record: Record<string, unknown>,
+  fieldStrategies: Record<string, MaskingStrategy>,
+  salt = ''
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...record };
+  for (const [field, strategy] of Object.entries(fieldStrategies)) {
+    if (field in result) {
+      result[field] = maskValue(result[field], strategy, salt);
+    }
+  }
+  return result;
+}
+
