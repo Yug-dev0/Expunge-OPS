@@ -150,17 +150,70 @@ export function maskValue(value: unknown, strategy: MaskingStrategy, salt = ''):
   }
 }
 
-export function maskRecord(
-  record: Record<string, unknown>,
-  fieldStrategies: Record<string, MaskingStrategy>,
-  salt = ''
-): Record<string, unknown> {
-  const result: Record<string, unknown> = { ...record };
-  for (const [field, strategy] of Object.entries(fieldStrategies)) {
-    if (field in result) {
-      result[field] = maskValue(result[field], strategy, salt);
+// --- Statutory Retention Expiration Calculator ---
+export type ExpiryCalculation = {
+  expiresAt: string | null;
+  isExpired: boolean;
+  remainingDays: number | null;
+  durationString: string;
+};
+
+export function calculateRetentionExpiry(
+  createdAtInput: string | Date,
+  durationString = '7 years',
+  referenceDateInput: string | Date = new Date()
+): ExpiryCalculation {
+  const createdAt = new Date(createdAtInput);
+  const refDate = new Date(referenceDateInput);
+
+  if (isNaN(createdAt.getTime())) {
+    throw new Error(`Invalid createdAt timestamp: ${String(createdAtInput)}`);
+  }
+
+  const normalized = durationString.trim().toLowerCase();
+  if (normalized === 'indefinite' || normalized === 'permanent' || normalized === 'never') {
+    return {
+      expiresAt: null,
+      isExpired: false,
+      remainingDays: null,
+      durationString,
+    };
+  }
+
+  const expires = new Date(createdAt.getTime());
+  const match = normalized.match(/^(\d+)\s*(year|years|month|months|day|days)$/);
+
+  if (!match) {
+    // Default fallback to 7 years
+    expires.setFullYear(expires.getFullYear() + 7);
+  } else {
+    const amount = parseInt(match[1], 10);
+    const unit = match[2];
+    if (unit.startsWith('year')) {
+      expires.setFullYear(expires.getFullYear() + amount);
+    } else if (unit.startsWith('month')) {
+      expires.setMonth(expires.getMonth() + amount);
+    } else if (unit.startsWith('day')) {
+      expires.setDate(expires.getDate() + amount);
     }
   }
-  return result;
+
+  const diffMs = expires.getTime() - refDate.getTime();
+  const remainingDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  const isExpired = remainingDays <= 0;
+
+  return {
+    expiresAt: expires.toISOString(),
+    isExpired,
+    remainingDays: isExpired ? 0 : remainingDays,
+    durationString,
+  };
 }
+
+export function isRetentionActive(createdAt: string | Date, duration?: string): boolean {
+  if (!duration) return false;
+  const calc = calculateRetentionExpiry(createdAt, duration);
+  return !calc.isExpired;
+}
+
 
