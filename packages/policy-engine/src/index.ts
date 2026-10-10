@@ -216,4 +216,112 @@ export function isRetentionActive(createdAt: string | Date, duration?: string): 
   return !calc.isExpired;
 }
 
+// --- Policy Evaluation Simulator ---
+export type ResourceEvaluationRequest = {
+  system: 'PostgreSQL' | 'MinIO';
+  resource: string;
+  recordCount: number;
+  createdAt?: string;
+};
+
+export type PolicyEvaluationSummary = {
+  customerId: string;
+  framework: string;
+  totalResources: number;
+  totalRecords: number;
+  deletableRecords: number;
+  anonymizeRecords: number;
+  retainedRecords: number;
+  activeLegalHolds: number;
+  evaluations: Array<{
+    system: string;
+    resource: string;
+    classification: 'deletable' | 'anonymize' | 'retain';
+    action: 'delete' | 'redact' | 'retain';
+    basis: string;
+    risk: 'low' | 'medium' | 'high';
+    isUnderLegalHold: boolean;
+    retentionExpiry?: ExpiryCalculation;
+  }>;
+};
+
+export function simulatePolicyEvaluation(
+  customerId: string,
+  resources: ResourceEvaluationRequest[],
+  options: {
+    framework?: string;
+    legalHoldRegistry?: LegalHoldRegistry;
+  } = {}
+): PolicyEvaluationSummary {
+  const registry = options.legalHoldRegistry ?? globalLegalHoldRegistry;
+  const holds = registry.getActiveHoldsForCustomer(customerId);
+
+  let deletableRecords = 0;
+  let anonymizeRecords = 0;
+  let retainedRecords = 0;
+  let totalRecords = 0;
+
+  const evaluations = resources.map(res => {
+    totalRecords += res.recordCount;
+    const holdCheck = registry.isResourceUnderHold(customerId, res.resource);
+    let classification: 'deletable' | 'anonymize' | 'retain' = 'deletable';
+    let basis = '';
+    let risk: 'low' | 'medium' | 'high' = 'medium';
+
+    if (holdCheck.underHold) {
+      classification = 'retain';
+      basis = `Locked under active legal hold: ${holdCheck.activeHolds.map(h => h.reason).join(', ')}`;
+      risk = 'high';
+    } else {
+      // Evaluate standard statutory rules
+      if (['orders', 'payments', 'order_items', 'audit_records'].includes(res.resource)) {
+        classification = 'retain';
+        basis = 'Tax and accounting statutory record-keeping obligation (7 years)';
+        risk = res.resource === 'payments' ? 'high' : 'medium';
+      } else if (['customers', 'support_tickets', 'support_messages'].includes(res.resource)) {
+        classification = 'anonymize';
+        basis = 'Redact personally identifying fields while retaining aggregate integrity';
+        risk = 'high';
+      } else {
+        classification = 'deletable';
+        basis = 'GDPR Art. 17 / statutory erasure right (consent withdrawn)';
+        risk = res.system === 'MinIO' ? 'high' : 'medium';
+      }
+    }
+
+    if (classification === 'deletable') deletableRecords += res.recordCount;
+    else if (classification === 'anonymize') anonymizeRecords += res.recordCount;
+    else retainedRecords += res.recordCount;
+
+    const action: 'delete' | 'redact' | 'retain' =
+      classification === 'deletable' ? 'delete' : classification === 'anonymize' ? 'redact' : 'retain';
+
+    const retentionExpiry = res.createdAt ? calculateRetentionExpiry(res.createdAt, '7 years') : undefined;
+
+    return {
+      system: res.system,
+      resource: res.resource,
+      classification,
+      action,
+      basis,
+      risk,
+      isUnderLegalHold: holdCheck.underHold,
+      retentionExpiry,
+    };
+  });
+
+  return {
+    customerId,
+    framework: options.framework ?? 'GDPR',
+    totalResources: resources.length,
+    totalRecords,
+    deletableRecords,
+    anonymizeRecords,
+    retainedRecords,
+    activeLegalHolds: holds.length,
+    evaluations,
+  };
+}
+
+
 
