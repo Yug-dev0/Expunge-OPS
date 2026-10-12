@@ -1,3 +1,65 @@
 import type {PlanItem} from '../../../packages/shared/src/index.js';
 export type BlastRadius={affectedSystems:number;affectedResources:number;affectedRecords:number;recordsDeleted:number;recordsAnonymized:number;recordsRetained:number;dependentRecords:number;highRisk:boolean;estimatedImpact:'low'|'medium'|'high'};
 export function calculateBlastRadius(items:PlanItem[]):BlastRadius{const systems=new Set(items.map(i=>i.system));const affectedRecords=items.reduce((n,i)=>n+i.count,0);const deleted=items.filter(i=>i.action==='delete').reduce((n,i)=>n+i.count,0);const anonymized=items.filter(i=>i.action==='redact'||i.action==='anonymize').reduce((n,i)=>n+i.count,0);const retained=items.filter(i=>i.action==='retain').reduce((n,i)=>n+i.count,0);const dependent=items.reduce((n,i)=>n+i.dependencyIds.length,0);const highRisk=items.some(i=>i.risk==='high');return {affectedSystems:systems.size,affectedResources:items.length,affectedRecords,recordsDeleted:deleted,recordsAnonymized:anonymized,recordsRetained:retained,dependentRecords:dependent,highRisk,estimatedImpact:highRisk||deleted>10?'high':anonymized>5?'medium':'low'};}
+
+// --- Tarjan Cycle Detection for Foreign Key Dependency Graphs ---
+export type GraphEdge = { source: string; target: string; constraintType?: string };
+
+export function findDependencyCycles(nodes: string[], edges: GraphEdge[]): string[][] {
+  const adj: Map<string, string[]> = new Map();
+  for (const n of nodes) adj.set(n, []);
+  for (const e of edges) {
+    if (adj.has(e.source)) {
+      adj.get(e.source)!.push(e.target);
+    }
+  }
+
+  let index = 0;
+  const indices: Map<string, number> = new Map();
+  const lowlinks: Map<string, number> = new Map();
+  const onStack: Map<string, boolean> = new Map();
+  const stack: string[] = [];
+  const sccs: string[][] = [];
+
+  function strongConnect(v: string) {
+    indices.set(v, index);
+    lowlinks.set(v, index);
+    index++;
+    stack.push(v);
+    onStack.set(v, true);
+
+    const neighbors = adj.get(v) || [];
+    for (const w of neighbors) {
+      if (!indices.has(w)) {
+        strongConnect(w);
+        lowlinks.set(v, Math.min(lowlinks.get(v)!, lowlinks.get(w)!));
+      } else if (onStack.get(w)) {
+        lowlinks.set(v, Math.min(lowlinks.get(v)!, indices.get(w)!));
+      }
+    }
+
+    if (lowlinks.get(v) === indices.get(v)) {
+      const scc: string[] = [];
+      let w: string;
+      do {
+        w = stack.pop()!;
+        onStack.set(w, false);
+        scc.push(w);
+      } while (w !== v);
+
+      // Only record as a cycle if SCC has >1 node or has a direct self-loop
+      if (scc.length > 1 || (adj.get(v) || []).includes(v)) {
+        sccs.push(scc.reverse());
+      }
+    }
+  }
+
+  for (const n of nodes) {
+    if (!indices.has(n)) {
+      strongConnect(n);
+    }
+  }
+
+  return sccs;
+}
+
