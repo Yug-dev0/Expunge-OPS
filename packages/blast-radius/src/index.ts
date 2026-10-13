@@ -111,4 +111,84 @@ export function detectTenantLeakage(
   };
 }
 
+// --- Cascading Impact Depth & Severity Scoring Engine ---
+export type ImpactScore = {
+  score: number; // 0 - 100
+  level: 'nominal' | 'moderate' | 'critical';
+  maxDepth: number;
+  fanOutFactor: number;
+  breakdown: {
+    volumeScore: number;
+    riskScore: number;
+    depthScore: number;
+    systemsScore: number;
+  };
+};
+
+export function computeImpactScore(items: PlanItem[], edges: GraphEdge[] = []): ImpactScore {
+  if (items.length === 0) {
+    return {
+      score: 0,
+      level: 'nominal',
+      maxDepth: 0,
+      fanOutFactor: 0,
+      breakdown: { volumeScore: 0, riskScore: 0, depthScore: 0, systemsScore: 0 },
+    };
+  }
+
+  // Build adjacency
+  const adj: Map<string, string[]> = new Map();
+  for (const item of items) adj.set(item.table, []);
+  for (const e of edges) {
+    if (adj.has(e.source)) adj.get(e.source)!.push(e.target);
+  }
+
+  // Compute maximum depth via DFS
+  let maxDepth = 0;
+  function getDepth(node: string, visited: Set<string>): number {
+    visited.add(node);
+    let depth = 0;
+    for (const neighbor of adj.get(node) || []) {
+      if (!visited.has(neighbor)) {
+        depth = Math.max(depth, 1 + getDepth(neighbor, new Set(visited)));
+      }
+    }
+    return depth;
+  }
+
+  for (const item of items) {
+    maxDepth = Math.max(maxDepth, getDepth(item.table, new Set()));
+  }
+
+  const fanOuts = Array.from(adj.values()).map(children => children.length);
+  const fanOutFactor = fanOuts.length > 0 ? Math.max(...fanOuts) : 0;
+
+  const totalRecords = items.reduce((sum, i) => sum + i.count, 0);
+  const highRiskCount = items.filter(i => i.risk === 'high').length;
+  const systems = new Set(items.map(i => i.system)).size;
+
+  const volumeScore = Math.min(30, Math.round((totalRecords / 50) * 30));
+  const riskScore = Math.min(35, highRiskCount * 12);
+  const depthScore = Math.min(20, maxDepth * 7);
+  const systemsScore = Math.min(15, systems * 7.5);
+
+  const rawScore = volumeScore + riskScore + depthScore + systemsScore;
+  const score = Math.min(100, Math.max(0, rawScore));
+  const level = score >= 65 ? 'critical' : score >= 35 ? 'moderate' : 'nominal';
+
+  return {
+    score,
+    level,
+    maxDepth,
+    fanOutFactor,
+    breakdown: {
+      volumeScore,
+      riskScore,
+      depthScore,
+      systemsScore,
+    },
+  };
+}
+
+
 
