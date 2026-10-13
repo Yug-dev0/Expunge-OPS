@@ -63,3 +63,52 @@ export function findDependencyCycles(nodes: string[], edges: GraphEdge[]): strin
   return sccs;
 }
 
+// --- Multi-Tenant Isolation & Cross-Tenant Leakage Detection ---
+export type WorkspaceMembership = {
+  customerId: string;
+  workspaceId: string;
+  workspaceName?: string;
+  role: 'owner' | 'admin' | 'member';
+};
+
+export type TenantLeakageRisk = {
+  targetCustomerId: string;
+  affectedSharedWorkspaces: string[];
+  coTenantCustomerIds: string[];
+  severeRisk: boolean;
+  ownershipCount: number;
+  details: string;
+};
+
+export function detectTenantLeakage(
+  customerId: string,
+  allMemberships: WorkspaceMembership[]
+): TenantLeakageRisk {
+  const targetMemberships = allMemberships.filter(m => m.customerId === customerId);
+  const ownedWorkspaces = new Set(targetMemberships.filter(m => m.role === 'owner').map(m => m.workspaceId));
+  const sharedWorkspaces = new Set<string>();
+  const coTenants = new Set<string>();
+
+  for (const m of allMemberships) {
+    if (m.customerId !== customerId && ownedWorkspaces.has(m.workspaceId)) {
+      sharedWorkspaces.add(m.workspaceId);
+      coTenants.add(m.customerId);
+    }
+  }
+
+  const severeRisk = ownedWorkspaces.size > 0 && coTenants.size > 0;
+  const details = severeRisk
+    ? `Customer owns ${ownedWorkspaces.size} workspace(s) with ${coTenants.size} active co-tenant(s). Deletion requires workspace transfer or orphan mitigation.`
+    : 'No cross-tenant leakage detected. Customer records are cleanly isolated.';
+
+  return {
+    targetCustomerId: customerId,
+    affectedSharedWorkspaces: Array.from(sharedWorkspaces),
+    coTenantCustomerIds: Array.from(coTenants),
+    severeRisk,
+    ownershipCount: ownedWorkspaces.size,
+    details,
+  };
+}
+
+
