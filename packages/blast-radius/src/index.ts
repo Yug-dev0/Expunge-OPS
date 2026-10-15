@@ -190,5 +190,53 @@ export function computeImpactScore(items: PlanItem[], edges: GraphEdge[] = []): 
   };
 }
 
+// --- Orphan Record Detection & Referential Integrity Audit ---
+export type ForeignKeyConstraint = {
+  childTable: string;
+  parentTable: string;
+  fkColumn: string;
+  onCascade: 'cascade' | 'restrict' | 'set_null' | 'none';
+};
+
+export type OrphanRisk = {
+  childTable: string;
+  parentTable: string;
+  fkColumn: string;
+  potentialOrphanCount: number;
+  cascadeBehavior: string;
+  requiresRemediation: boolean;
+  recommendation: string;
+};
+
+export function detectOrphanRisks(
+  items: PlanItem[],
+  constraints: ForeignKeyConstraint[]
+): OrphanRisk[] {
+  const deletedTables = new Set(items.filter(i => i.action === 'delete').map(i => i.table));
+  const tableCounts = new Map(items.map(i => [i.table, i.count]));
+  const risks: OrphanRisk[] = [];
+
+  for (const c of constraints) {
+    if (deletedTables.has(c.parentTable) && !deletedTables.has(c.childTable)) {
+      const parentCount = tableCounts.get(c.parentTable) ?? 0;
+      const requiresRemediation = c.onCascade === 'restrict' || c.onCascade === 'none';
+      risks.push({
+        childTable: c.childTable,
+        parentTable: c.parentTable,
+        fkColumn: c.fkColumn,
+        potentialOrphanCount: parentCount,
+        cascadeBehavior: c.onCascade,
+        requiresRemediation,
+        recommendation: requiresRemediation
+          ? `Parent table '${c.parentTable}' is scheduled for deletion with non-cascading constraint '${c.onCascade}' on child '${c.childTable}'. Child records will cause foreign key failure or become orphans.`
+          : `Handled via automated '${c.onCascade}' constraint cascade.`,
+      });
+    }
+  }
+
+  return risks;
+}
+
+
 
 
