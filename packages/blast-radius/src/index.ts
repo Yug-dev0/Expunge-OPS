@@ -268,6 +268,79 @@ export function exportGraphvizDOT(items: PlanItem[], edges: GraphEdge[] = []): s
   return lines.join('\n');
 }
 
+// --- Automated Remediation Proposal Generator ---
+export type RemediationProposal = {
+  id: string;
+  target: string;
+  priority: 'p0' | 'p1' | 'p2';
+  title: string;
+  description: string;
+  automatedStrategy: 'reassign_owner' | 'cascade_soft_delete' | 'break_cycle' | 'require_dual_approval';
+};
+
+export function generateRemediationProposals(
+  items: PlanItem[],
+  cycles: string[][] = [],
+  orphanRisks: OrphanRisk[] = [],
+  leakage?: TenantLeakageRisk
+): RemediationProposal[] {
+  const proposals: RemediationProposal[] = [];
+  let counter = 1;
+
+  // 1. Cycles
+  for (const cycle of cycles) {
+    proposals.push({
+      id: `REM-${counter++}`,
+      target: cycle.join(' -> '),
+      priority: 'p0',
+      title: 'Break Circular Dependency Constraint',
+      description: `Circular foreign key references detected between [${cycle.join(', ')}]. Temporarily defer constraint checking in transaction or nullify circular foreign keys before deletion.`,
+      automatedStrategy: 'break_cycle',
+    });
+  }
+
+  // 2. Orphan risks
+  for (const orphan of orphanRisks.filter(r => r.requiresRemediation)) {
+    proposals.push({
+      id: `REM-${counter++}`,
+      target: `${orphan.parentTable} -> ${orphan.childTable}`,
+      priority: 'p0',
+      title: 'Mitigate Referential Orphan Risk',
+      description: `Deletion of '${orphan.parentTable}' will leave orphaned '${orphan.childTable}' records under '${orphan.cascadeBehavior}' constraint. Cascade deletion or reassign foreign key '${orphan.fkColumn}' to tombstone/null.`,
+      automatedStrategy: 'cascade_soft_delete',
+    });
+  }
+
+  // 3. Multi-tenant leakage
+  if (leakage?.severeRisk) {
+    proposals.push({
+      id: `REM-${counter++}`,
+      target: `Customer ${leakage.targetCustomerId}`,
+      priority: 'p0',
+      title: 'Transfer Workspace Ownership',
+      description: `Customer owns ${leakage.ownershipCount} shared workspace(s) with ${leakage.coTenantCustomerIds.length} co-tenants. Automatically transfer ownership to another admin before account termination.`,
+      automatedStrategy: 'reassign_owner',
+    });
+  }
+
+  // 4. High volume / high risk dual approval
+  const totalRecords = items.reduce((sum, i) => sum + i.count, 0);
+  const hasHighRisk = items.some(i => i.risk === 'high');
+  if (totalRecords > 20 || hasHighRisk) {
+    proposals.push({
+      id: `REM-${counter++}`,
+      target: 'Approval Gate',
+      priority: 'p1',
+      title: 'Enforce Dual-Control Quorum Signoff',
+      description: 'High record volume or high-risk assets detected. Require multi-signatory approval from both Data Protection Officer and Security Lead.',
+      automatedStrategy: 'require_dual_approval',
+    });
+  }
+
+  return proposals;
+}
+
+
 
 
 
