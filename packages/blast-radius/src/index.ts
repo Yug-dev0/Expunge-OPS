@@ -237,6 +237,38 @@ export function detectOrphanRisks(
   return risks;
 }
 
+// --- Visual Graph Representation (Graphviz DOT Exporter) ---
+export function exportGraphvizDOT(items: PlanItem[], edges: GraphEdge[] = []): string {
+  const lines: string[] = [
+    'digraph ExpungeOpsBlastRadius {',
+    '  rankdir=LR;',
+    '  node [fontname="Helvetica", fontsize=10, style="filled,rounded", shape=box];',
+    '  edge [fontname="Helvetica", fontsize=9];',
+  ];
+
+  for (const item of items) {
+    const color =
+      item.action === 'delete'
+        ? '#fee2e2", fillcolor="#fef2f2", fontcolor="#991b1b'
+        : item.action === 'redact' || item.action === 'anonymize'
+        ? '#fef3c7", fillcolor="#fffbeb", fontcolor="#92400e'
+        : '#e0e7ff", fillcolor="#eef2ff", fontcolor="#3730a3';
+
+    const label = `${item.system}\\n${item.table}\\n[${item.action.toUpperCase()} - ${item.count} rows]`;
+    lines.push(`  "${item.table}" [label="${label}", color="${color}"];`);
+  }
+
+  for (const edge of edges) {
+    const style = edge.constraintType === 'foreign_key' ? 'solid' : 'dashed';
+    const label = edge.constraintType ?? '';
+    lines.push(`  "${edge.source}" -> "${edge.target}" [style="${style}", label="${label}"];`);
+  }
+
+  lines.push('}');
+  return lines.join('\n');
+}
+
+
 
 
 
