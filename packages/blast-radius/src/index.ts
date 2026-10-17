@@ -340,6 +340,64 @@ export function generateRemediationProposals(
   return proposals;
 }
 
+// --- Soft-Delete & CDC Tombstone Propagation Analysis ---
+export type TableMetadata = {
+  softDeleteColumn?: string;
+  emitsCdcTombstone?: boolean;
+};
+
+export type TombstoneAnalysis = {
+  totalTombstones: number;
+  hardDeletions: number;
+  softDeletions: number;
+  tablesWithSoftDelete: string[];
+  downstreamEventCount: number;
+  strategySummary: string;
+};
+
+export function analyzeTombstonePropagation(
+  items: PlanItem[],
+  tableMetadata: Record<string, TableMetadata> = {}
+): TombstoneAnalysis {
+  let hardDeletions = 0;
+  let softDeletions = 0;
+  let downstreamEvents = 0;
+  const softDeleteTables: string[] = [];
+
+  for (const item of items) {
+    if (item.action !== 'delete') continue;
+    const meta = tableMetadata[item.table];
+    if (meta?.softDeleteColumn) {
+      softDeletions += item.count;
+      softDeleteTables.push(item.table);
+    } else {
+      hardDeletions += item.count;
+    }
+
+    if (meta?.emitsCdcTombstone) {
+      downstreamEvents += item.count;
+    }
+  }
+
+  const totalTombstones = softDeletions;
+  const strategySummary =
+    softDeletions > 0 && hardDeletions > 0
+      ? `Hybrid model: ${softDeletions} records marked via soft-delete, ${hardDeletions} records purged via physical hard delete.`
+      : softDeletions > 0
+      ? `Full soft-delete: all ${softDeletions} records marked with tombstones for downstream CDC.`
+      : `Physical purge: all ${hardDeletions} records permanently expunged from primary storage.`;
+
+  return {
+    totalTombstones,
+    hardDeletions,
+    softDeletions,
+    tablesWithSoftDelete: Array.from(new Set(softDeleteTables)),
+    downstreamEventCount: downstreamEvents,
+    strategySummary,
+  };
+}
+
+
 
 
 
