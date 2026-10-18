@@ -1,4 +1,4 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash, randomUUID, randomBytes, createCipheriv, createDecipheriv} from 'node:crypto';
 export type BackupResource={resource:string,kind:'database'|'object',records:number,checksum:string};export type BackupManifest={backupId:string,requestId:string,customerId:string,planHash:string,createdAt:string,resources:BackupResource[],files:['manifest.json','database.json','object-manifest.json','metadata.json','plan.json'],checksum:string,verified:boolean};
 const digest=(input:{backupId:string;requestId:string;customerId:string;planHash:string;resources:BackupResource[]})=>createHash('sha256').update(JSON.stringify(input)).digest('hex');
 export function createBackupManifest(input:{requestId:string;customerId:string;planHash:string;resources:BackupResource[]}):BackupManifest{const backupId=randomUUID();return {backupId,requestId:input.requestId,customerId:input.customerId,planHash:input.planHash,createdAt:new Date().toISOString(),resources:input.resources,files:['manifest.json','database.json','object-manifest.json','metadata.json','plan.json'],checksum:digest({backupId,requestId:input.requestId,customerId:input.customerId,planHash:input.planHash,resources:input.resources}),verified:false};}
@@ -69,7 +69,57 @@ export function reassembleChunks(chunks: BackupChunk[]): Buffer {
   return Buffer.concat(buffers);
 }
 
+// --- AES-256-GCM Envelope Encryption for Backup Archives ---
+export type EncryptedBackupPayload = {
+  ciphertextBase64: string;
+  ivBase64: string;
+  authTagBase64: string;
+  algorithm: 'aes-256-gcm';
+  keyFingerprint: string;
+};
+
+export function encryptBackupPayload(data: string | Buffer, key: Buffer): EncryptedBackupPayload {
+  if (key.length !== 32) {
+    throw new Error(`AES-256-GCM requires a 32-byte key, received ${key.length} bytes`);
+  }
+  const buf = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+
+  const encrypted = Buffer.concat([cipher.update(buf), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  const keyFingerprint = createHash('sha256').update(key).digest('hex').substring(0, 16);
+
+  return {
+    ciphertextBase64: encrypted.toString('base64'),
+    ivBase64: iv.toString('base64'),
+    authTagBase64: authTag.toString('base64'),
+    algorithm: 'aes-256-gcm',
+    keyFingerprint,
+  };
+}
+
+export function decryptBackupPayload(payload: EncryptedBackupPayload, key: Buffer): Buffer {
+  if (key.length !== 32) {
+    throw new Error(`AES-256-GCM requires a 32-byte key, received ${key.length} bytes`);
+  }
+  const currentFingerprint = createHash('sha256').update(key).digest('hex').substring(0, 16);
+  if (payload.keyFingerprint !== currentFingerprint) {
+    throw new Error(`Key fingerprint mismatch: archive was encrypted with key '${payload.keyFingerprint}', got '${currentFingerprint}'`);
+  }
+
+  const iv = Buffer.from(payload.ivBase64, 'base64');
+  const authTag = Buffer.from(payload.authTagBase64, 'base64');
+  const ciphertext = Buffer.from(payload.ciphertextBase64, 'base64');
+
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(authTag);
+
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
 export interface BackupStore {
+
   save(manifest: BackupManifest): Promise<void>;
   load(backupId: string): Promise<BackupManifest | undefined>;
   verify(backupId: string, expected: { requestId: string; customerId: string; planHash: string }): Promise<{ verified: boolean; reason: string }>;
