@@ -118,7 +118,74 @@ export function decryptBackupPayload(payload: EncryptedBackupPayload, key: Buffe
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
+// --- Point-in-Time Snapshot Diffing & Delta Calculation ---
+export type ResourceModification = {
+  resource: string;
+  kind: 'database' | 'object';
+  baselineCount: number;
+  targetCount: number;
+  baselineChecksum: string;
+  targetChecksum: string;
+};
+
+export type BackupDelta = {
+  customerId: string;
+  baselineBackupId: string;
+  targetBackupId: string;
+  added: BackupResource[];
+  removed: BackupResource[];
+  modified: ResourceModification[];
+  unchanged: string[];
+};
+
+export function diffBackupManifests(baseline: BackupManifest, target: BackupManifest): BackupDelta {
+  const baseMap = new Map(baseline.resources.map(r => [r.resource, r]));
+  const targetMap = new Map(target.resources.map(r => [r.resource, r]));
+
+  const added: BackupResource[] = [];
+  const removed: BackupResource[] = [];
+  const modified: ResourceModification[] = [];
+  const unchanged: string[] = [];
+
+  for (const [resName, targetRes] of targetMap.entries()) {
+    if (!baseMap.has(resName)) {
+      added.push(targetRes);
+    } else {
+      const baseRes = baseMap.get(resName)!;
+      if (baseRes.checksum !== targetRes.checksum || baseRes.records !== targetRes.records) {
+        modified.push({
+          resource: resName,
+          kind: targetRes.kind,
+          baselineCount: baseRes.records,
+          targetCount: targetRes.records,
+          baselineChecksum: baseRes.checksum,
+          targetChecksum: targetRes.checksum,
+        });
+      } else {
+        unchanged.push(resName);
+      }
+    }
+  }
+
+  for (const [resName, baseRes] of baseMap.entries()) {
+    if (!targetMap.has(resName)) {
+      removed.push(baseRes);
+    }
+  }
+
+  return {
+    customerId: target.customerId,
+    baselineBackupId: baseline.backupId,
+    targetBackupId: target.backupId,
+    added,
+    removed,
+    modified,
+    unchanged,
+  };
+}
+
 export interface BackupStore {
+
 
   save(manifest: BackupManifest): Promise<void>;
   load(backupId: string): Promise<BackupManifest | undefined>;
