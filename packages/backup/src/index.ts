@@ -184,7 +184,53 @@ export function diffBackupManifests(baseline: BackupManifest, target: BackupMani
   };
 }
 
+// --- Automated Backup Integrity Re-Verification ---
+export type IntegrityCheckResult = {
+  verified: boolean;
+  failedResources: Array<{ resource: string; expectedChecksum: string; actualChecksum: string }>;
+  passedResources: string[];
+  manifestIntact: boolean;
+  details: string;
+};
+
+export function verifyBackupPayloadIntegrity(
+  manifest: BackupManifest,
+  actualPayloads: Record<string, string | Buffer>
+): IntegrityCheckResult {
+  const failed: Array<{ resource: string; expectedChecksum: string; actualChecksum: string }> = [];
+  const passed: string[] = [];
+
+  for (const res of manifest.resources) {
+    const payload = actualPayloads[res.resource];
+    if (payload === undefined) {
+      failed.push({ resource: res.resource, expectedChecksum: res.checksum, actualChecksum: 'MISSING' });
+      continue;
+    }
+    const buf = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+    const computed = createHash('sha256').update(buf).digest('hex');
+    if (computed === res.checksum) {
+      passed.push(res.resource);
+    } else {
+      failed.push({ resource: res.resource, expectedChecksum: res.checksum, actualChecksum: computed });
+    }
+  }
+
+  const manifestIntact = manifest.resources.length > 0 && failed.length === 0;
+  const details = manifestIntact
+    ? `All ${passed.length} backup resource checksums verified matching cryptographic manifest.`
+    : `Integrity check failed: ${failed.length} resources corrupted or missing (${failed.map(f => f.resource).join(', ')})`;
+
+  return {
+    verified: manifestIntact,
+    failedResources: failed,
+    passedResources: passed,
+    manifestIntact,
+    details,
+  };
+}
+
 export interface BackupStore {
+
 
 
   save(manifest: BackupManifest): Promise<void>;
