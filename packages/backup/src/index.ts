@@ -229,7 +229,76 @@ export function verifyBackupPayloadIntegrity(
   };
 }
 
+// --- Cryptographic Shredding (Crypto-Shred) Engine ---
+export type ShreddedKeyRecord = {
+  backupId: string;
+  shredded: boolean;
+  shreddedAt?: string;
+  reason?: string;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export class CryptoShredder {
+  private keySlots: Map<string, Buffer> = new Map();
+  private records: Map<string, ShreddedKeyRecord> = new Map();
+
+  storeKey(backupId: string, key: Buffer, ttlMinutes = 60 * 24 * 30): void {
+    const now = new Date();
+    const expires = new Date(now.getTime() + ttlMinutes * 60 * 1000);
+    this.keySlots.set(backupId, Buffer.from(key));
+    this.records.set(backupId, {
+      backupId,
+      shredded: false,
+      createdAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+    });
+  }
+
+  getKey(backupId: string): Buffer | undefined {
+    const record = this.records.get(backupId);
+    if (!record || record.shredded) return undefined;
+    if (new Date() > new Date(record.expiresAt)) {
+      this.cryptoShred(backupId, 'TTL expired - automated statutory shred');
+      return undefined;
+    }
+    return this.keySlots.get(backupId);
+  }
+
+  cryptoShred(backupId: string, reason: string): { shredded: boolean; shreddedAt: string; reason: string } {
+    const key = this.keySlots.get(backupId);
+    if (key) {
+      // Overwrite key memory with zeros before deletion
+      key.fill(0);
+      this.keySlots.delete(backupId);
+    }
+    const record = this.records.get(backupId) || {
+      backupId,
+      shredded: false,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date().toISOString(),
+    };
+    record.shredded = true;
+    record.shreddedAt = new Date().toISOString();
+    record.reason = reason;
+    this.records.set(backupId, record);
+
+    return {
+      shredded: true,
+      shreddedAt: record.shreddedAt,
+      reason,
+    };
+  }
+
+  isShredded(backupId: string): boolean {
+    return this.records.get(backupId)?.shredded ?? true;
+  }
+}
+
+export const globalCryptoShredder = new CryptoShredder();
+
 export interface BackupStore {
+
 
 
 
