@@ -97,3 +97,43 @@ export function predictConstraintViolations(
   return violations;
 }
 
+// --- Rollback Latency & Memory Consumption Profiler ---
+export type SimulationProfile = {
+  executionDurationMs: number;
+  rollbackDurationMs: number;
+  totalDurationMs: number;
+  heapDeltaBytes: number;
+  throughputRowsPerSec: number;
+};
+
+export function profileSimulation(
+  recordCount: number,
+  task: () => void,
+  rollbackTask: () => void = () => {}
+): SimulationProfile {
+  const memBefore = process.memoryUsage().heapUsed;
+  const startExec = performance.now();
+  task();
+  const endExec = performance.now();
+
+  const startRollback = performance.now();
+  rollbackTask();
+  const endRollback = performance.now();
+
+  const memAfter = process.memoryUsage().heapUsed;
+  const executionDurationMs = Math.round((endExec - startExec) * 100) / 100;
+  const rollbackDurationMs = Math.round((endRollback - startRollback) * 100) / 100;
+  const totalDurationMs = Math.round((executionDurationMs + rollbackDurationMs) * 100) / 100;
+  const safeTotalMs = Math.max(1, totalDurationMs);
+  const throughputRowsPerSec = Math.round((recordCount / (safeTotalMs / 1000)) * 10) / 10;
+
+  return {
+    executionDurationMs,
+    rollbackDurationMs,
+    totalDurationMs,
+    heapDeltaBytes: Math.max(0, memAfter - memBefore),
+    throughputRowsPerSec,
+  };
+}
+
+
