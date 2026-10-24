@@ -136,4 +136,65 @@ export function profileSimulation(
   };
 }
 
+// --- Chaos Engineering & Partial Failure Simulator ---
+export type ChaosInjection = {
+  system: string;
+  failureStage: 'pre_execute' | 'mid_execute' | 'post_execute';
+  errorType: 'network_timeout' | 'foreign_key_violation' | 'permission_denied';
+};
+
+export type PartialFailureResult = {
+  aborted: boolean;
+  failedAtAction?: string;
+  failureReason?: string;
+  completedActions: string[];
+  rolledBackActions: string[];
+  recoveryStatus: 'fully_recovered' | 'unrecoverable_state';
+};
+
+export function simulatePartialFailure(
+  actions: DeletionAction[],
+  chaosRules: ChaosInjection[] = []
+): PartialFailureResult {
+  const completed: string[] = [];
+  const rolledBack: string[] = [];
+  let failedAction: string | undefined;
+  let failureReason: string | undefined;
+
+  for (let i = 0; i < actions.length; i++) {
+    const action = actions[i];
+    const chaos = chaosRules.find(c => c.system === action.system);
+
+    if (chaos) {
+      if (chaos.failureStage === 'pre_execute' || (chaos.failureStage === 'mid_execute' && i >= actions.length / 2)) {
+        failedAction = action.id;
+        failureReason = `Injected chaos error '${chaos.errorType}' on system '${chaos.system}' at stage '${chaos.failureStage}'`;
+        break;
+      }
+    }
+
+    completed.push(action.id);
+  }
+
+  const aborted = failedAction !== undefined;
+  if (aborted) {
+    // Reverse rollback of all completed actions
+    for (const id of completed.reverse()) {
+      rolledBack.push(id);
+    }
+  }
+
+  const fullyRecovered = !aborted || rolledBack.length === completed.length;
+
+  return {
+    aborted,
+    failedAtAction: failedAction,
+    failureReason,
+    completedActions: completed,
+    rolledBackActions: rolledBack,
+    recoveryStatus: fullyRecovered ? 'fully_recovered' : 'unrecoverable_state',
+  };
+}
+
+
 
