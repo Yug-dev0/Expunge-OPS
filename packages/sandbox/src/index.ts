@@ -196,5 +196,71 @@ export function simulatePartialFailure(
   };
 }
 
+// --- Synthetic Fixture Generator for Dry-Run Rehearsal ---
+export type SyntheticCustomerFixture = {
+  customer: Record<string, unknown>;
+  addresses: Record<string, unknown>[];
+  orders: Record<string, unknown>[];
+  orderItems: Record<string, unknown>[];
+  uploads: Record<string, unknown>[];
+};
+
+export function generateSyntheticFixture(customerId: string): SyntheticCustomerFixture {
+  const customer = {
+    id: customerId,
+    email: `${customerId.toLowerCase()}@sandbox.invalid`,
+    full_name: `Sandbox User ${customerId}`,
+    region: 'EU-DE',
+    created_at: '2024-01-15T08:00:00Z',
+    status: 'active',
+  };
+
+  const addresses = [
+    {
+      id: `addr-${customerId}-1`,
+      customer_id: customerId,
+      street: '123 Privacy Way',
+      city: 'Berlin',
+      country: 'DE',
+    },
+  ];
+
+  const orders = [
+    {
+      id: `ord-${customerId}-101`,
+      customer_id: customerId,
+      amount: 49.99,
+      status: 'fulfilled',
+      created_at: '2024-02-10T12:00:00Z',
+    },
+  ];
+
+  const orderItems = [
+    {
+      id: `item-${customerId}-1`,
+      order_id: `ord-${customerId}-101`,
+      sku: 'SKU-GDPR-SHIELD',
+      quantity: 1,
+    },
+  ];
+
+  const uploads = [
+    {
+      key: `customer-uploads/${customerId}/avatar.png`,
+      size: 10240,
+      content_type: 'image/png',
+    },
+  ];
+
+  return {
+    customer,
+    addresses,
+    orders,
+    orderItems,
+    uploads,
+  };
+}
+
+
 
 
