@@ -261,6 +261,46 @@ export function generateSyntheticFixture(customerId: string): SyntheticCustomerF
   };
 }
 
+// --- Rehearsal Telemetry & Production SLA Estimator ---
+export type RehearsalTelemetry = {
+  totalActions: number;
+  totalRecords: number;
+  estimatedProductionDurationSeconds: number;
+  slaBreachRisk: boolean;
+  recommendedTimeoutSeconds: number;
+  confidence: 'high' | 'medium' | 'low';
+  telemetrySummary: string;
+};
+
+export function computeRehearsalTelemetry(
+  actions: DeletionAction[],
+  profile?: SimulationProfile,
+  hasLiveSimulation = false
+): RehearsalTelemetry {
+  const totalActions = actions.length;
+  const totalRecords = actions.reduce((sum, a) => sum + a.recordCount, 0);
+
+  // Baseline latency estimate: 50ms base + 15ms per record + connector network overhead
+  const baseDurationMs = profile?.executionDurationMs ?? (50 + totalRecords * 15);
+  const estimatedProductionDurationSeconds = Math.max(0.5, Math.round((baseDurationMs / 1000) * 1.5 * 10) / 10);
+  const slaBreachRisk = estimatedProductionDurationSeconds > 30; // 30-second standard SLA
+  const recommendedTimeoutSeconds = Math.max(60, Math.ceil(estimatedProductionDurationSeconds * 3));
+  const confidence: 'high' | 'medium' | 'low' = hasLiveSimulation ? 'high' : profile ? 'medium' : 'low';
+
+  const telemetrySummary = `Rehearsal of ${totalActions} actions across ${totalRecords} records completed. Estimated prod execution: ${estimatedProductionDurationSeconds}s (confidence: ${confidence}). Recommended gate timeout: ${recommendedTimeoutSeconds}s.`;
+
+  return {
+    totalActions,
+    totalRecords,
+    estimatedProductionDurationSeconds,
+    slaBreachRisk,
+    recommendedTimeoutSeconds,
+    confidence,
+    telemetrySummary,
+  };
+}
+
+
 
 
 
