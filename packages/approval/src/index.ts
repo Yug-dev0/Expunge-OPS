@@ -1,6 +1,87 @@
 import {randomUUID} from 'node:crypto';
+
+export type SignatoryRole = 'privacy_officer' | 'security_lead' | 'legal_counsel' | 'system_admin';
+
 export type ApprovalRecord={id:string;planHash:string;approver:string;approvedAt:string;expiresAt:string;status:'approved'|'used'|'expired'|'rejected';singleUse:true};
 export function issueApproval(planHash:string,approver:string,ttlMs=15*60_000):ApprovalRecord{return {id:randomUUID(),planHash,approver,approvedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+ttlMs).toISOString(),status:'approved',singleUse:true};}
 export function validateApproval(a:ApprovalRecord|undefined,currentPlanHash:string){if(!a)return {valid:false,reason:'approval missing'};if(a.status==='used')return {valid:false,reason:'approval already used'};if(a.status==='rejected')return {valid:false,reason:'approval rejected'};if(Date.parse(a.expiresAt)<=Date.now())return {valid:false,reason:'approval expired'};if(a.planHash!==currentPlanHash)return {valid:false,reason:'approval plan hash mismatch'};return {valid:true,reason:'approval valid'};}
 export function consumeApproval(a:ApprovalRecord,currentPlanHash:string){const check=validateApproval(a,currentPlanHash);if(!check.valid)throw new Error(`Execution blocked: ${check.reason}`);a.status='used';return a;}
 export function rejectApproval(a:ApprovalRecord|undefined){if(a)a.status='rejected';return a;}
+
+// --- Dual-Control M-of-N Quorum Approval Gate ---
+export type QuorumVote = {
+  signatoryId: string;
+  role: SignatoryRole;
+  decision: 'approve' | 'reject';
+  timestamp: string;
+  reason?: string;
+};
+
+export type QuorumApprovalRecord = {
+  id: string;
+  planHash: string;
+  requiredSignatures: number;
+  mandatoryRoles: SignatoryRole[];
+  votes: QuorumVote[];
+  expiresAt: string;
+  status: 'pending' | 'quorum_reached' | 'rejected' | 'used' | 'expired';
+};
+
+export function issueQuorumApproval(
+  planHash: string,
+  requiredSignatures = 2,
+  mandatoryRoles: SignatoryRole[] = ['privacy_officer'],
+  ttlMs = 15 * 60_000
+): QuorumApprovalRecord {
+  return {
+    id: randomUUID(),
+    planHash,
+    requiredSignatures,
+    mandatoryRoles,
+    votes: [],
+    expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+    status: 'pending',
+  };
+}
+
+export function recordQuorumVote(
+  quorum: QuorumApprovalRecord,
+  vote: QuorumVote
+): { quorum: QuorumApprovalRecord; quorumReached: boolean; reason: string } {
+  if (quorum.status === 'used' || quorum.status === 'rejected' || quorum.status === 'expired') {
+    throw new Error(`Cannot vote on quorum in state: ${quorum.status}`);
+  }
+  if (new Date(quorum.expiresAt) <= new Date()) {
+    quorum.status = 'expired';
+    return { quorum, quorumReached: false, reason: 'Quorum approval window expired' };
+  }
+
+  // Prevent duplicate votes from the same signatory
+  const existingIdx = quorum.votes.findIndex(v => v.signatoryId === vote.signatoryId);
+  if (existingIdx >= 0) {
+    quorum.votes[existingIdx] = vote;
+  } else {
+    quorum.votes.push(vote);
+  }
+
+  if (vote.decision === 'reject') {
+    quorum.status = 'rejected';
+    return { quorum, quorumReached: false, reason: `Signatory ${vote.signatoryId} rejected plan` };
+  }
+
+  const approvals = quorum.votes.filter(v => v.decision === 'approve');
+  const distinctApprovedRoles = new Set(approvals.map(v => v.role));
+  const missingRoles = quorum.mandatoryRoles.filter(role => !distinctApprovedRoles.has(role));
+
+  const reached = approvals.length >= quorum.requiredSignatures && missingRoles.length === 0;
+  if (reached) {
+    quorum.status = 'quorum_reached';
+  }
+
+  const reason = reached
+    ? `Quorum reached with ${approvals.length} valid signatures.`
+    : `Pending: ${approvals.length}/${quorum.requiredSignatures} approvals, missing roles: [${missingRoles.join(', ')}]`;
+
+  return { quorum, quorumReached: reached, reason };
+}
+
