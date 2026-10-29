@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID, randomBytes, createHmac} from 'node:crypto';
 
 export type SignatoryRole = 'privacy_officer' | 'security_lead' | 'legal_counsel' | 'system_admin';
 
@@ -84,4 +84,68 @@ export function recordQuorumVote(
 
   return { quorum, quorumReached: reached, reason };
 }
+
+// --- HMAC-SHA256 Time-Locked Approval Tokens with Nonce Replay Protection ---
+export type SignedApprovalTicket = {
+  ticketId: string;
+  planHash: string;
+  operatorId: string;
+  nonce: string;
+  issuedAt: string;
+  expiresAt: string;
+  signature: string;
+};
+
+export function issueSignedApprovalTicket(
+  planHash: string,
+  operatorId: string,
+  secretKey: string,
+  ttlMs = 15 * 60_000
+): SignedApprovalTicket {
+  const ticketId = randomUUID();
+  const nonce = randomBytes(16).toString('hex');
+  const now = Date.now();
+  const issuedAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + ttlMs).toISOString();
+
+  const payload = `${ticketId}:${planHash}:${operatorId}:${nonce}:${issuedAt}:${expiresAt}`;
+  const signature = createHmac('sha256', secretKey).update(payload).digest('hex');
+
+  return {
+    ticketId,
+    planHash,
+    operatorId,
+    nonce,
+    issuedAt,
+    expiresAt,
+    signature,
+  };
+}
+
+export function verifySignedApprovalTicket(
+  ticket: SignedApprovalTicket,
+  currentPlanHash: string,
+  secretKey: string,
+  usedNonces: Set<string>
+): { valid: boolean; reason: string } {
+  if (usedNonces.has(ticket.nonce)) {
+    return { valid: false, reason: 'Replay detected: nonce has already been consumed' };
+  }
+  if (new Date(ticket.expiresAt) <= new Date()) {
+    return { valid: false, reason: 'Approval ticket has expired' };
+  }
+  if (ticket.planHash !== currentPlanHash) {
+    return { valid: false, reason: 'Plan hash mismatch between ticket and target request' };
+  }
+
+  const payload = `${ticket.ticketId}:${ticket.planHash}:${ticket.operatorId}:${ticket.nonce}:${ticket.issuedAt}:${ticket.expiresAt}`;
+  const expectedSignature = createHmac('sha256', secretKey).update(payload).digest('hex');
+
+  if (ticket.signature !== expectedSignature) {
+    return { valid: false, reason: 'Invalid cryptographic HMAC signature' };
+  }
+
+  return { valid: true, reason: 'Signed approval ticket verified' };
+}
+
 
