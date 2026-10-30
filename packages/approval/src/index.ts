@@ -195,5 +195,67 @@ export function verifyWebAuthnResponse(
   return { verified: true, reason: 'Hardware token cryptographic assertion verified' };
 }
 
+// --- Statutory Emergency Override Gate ---
+export type EmergencyOverrideRecord = {
+  id: string;
+  planHash: string;
+  authorizedBy: string;
+  role: SignatoryRole;
+  justification: string;
+  incidentTicket: string;
+  issuedAt: string;
+  expiresAt: string;
+  auditSignature: string;
+};
+
+export function issueEmergencyOverride(
+  planHash: string,
+  authorizedBy: string,
+  role: SignatoryRole,
+  justification: string,
+  incidentTicket: string
+): EmergencyOverrideRecord {
+  if (role !== 'security_lead' && role !== 'legal_counsel') {
+    throw new Error(`Emergency override requires security_lead or legal_counsel, got '${role}'`);
+  }
+  if (!justification || justification.trim().length < 30) {
+    throw new Error('Emergency override requires comprehensive forensic justification (minimum 30 characters)');
+  }
+  if (!incidentTicket || !/^(INC|CASE|DOCKET)-[\w-]+$/i.test(incidentTicket.trim())) {
+    throw new Error(`Invalid incident or court docket reference: '${incidentTicket}'. Format: INC-*, CASE-*, or DOCKET-*`);
+  }
+
+  const id = randomUUID();
+  const now = Date.now();
+  const issuedAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + 10 * 60_000).toISOString(); // 10 minutes maximum
+
+  const payload = `EMERGENCY_OVERRIDE:${id}:${planHash}:${authorizedBy}:${role}:${incidentTicket}:${issuedAt}`;
+  const auditSignature = createHmac('sha256', 'emergency-audit-salt').update(payload).digest('hex');
+
+  return {
+    id,
+    planHash,
+    authorizedBy,
+    role,
+    justification,
+    incidentTicket,
+    issuedAt,
+    expiresAt,
+    auditSignature,
+  };
+}
+
+export function validateEmergencyOverride(
+  override: EmergencyOverrideRecord | undefined,
+  currentPlanHash: string
+): { valid: boolean; reason: string } {
+  if (!override) return { valid: false, reason: 'Emergency override missing' };
+  if (new Date(override.expiresAt) <= new Date()) return { valid: false, reason: 'Emergency override has expired (10 min TTL)' };
+  if (override.planHash !== currentPlanHash) return { valid: false, reason: 'Emergency override plan hash mismatch' };
+  return { valid: true, reason: 'Emergency override validated under forensic audit tracking' };
+}
+
+
 
 
