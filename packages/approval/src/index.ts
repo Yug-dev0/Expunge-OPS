@@ -256,6 +256,66 @@ export function validateEmergencyOverride(
   return { valid: true, reason: 'Emergency override validated under forensic audit tracking' };
 }
 
+// --- Approver Delegation & Temporary Proxy Authorization ---
+export type DelegationGrant = {
+  delegationId: string;
+  grantorId: string;
+  granteeId: string;
+  role: SignatoryRole;
+  validFrom: string;
+  validUntil: string;
+  active: boolean;
+};
+
+export class DelegationRegistry {
+  private grants: Map<string, DelegationGrant> = new Map();
+
+  grantDelegation(
+    grantorId: string,
+    granteeId: string,
+    role: SignatoryRole,
+    durationHours = 24
+  ): DelegationGrant {
+    const now = Date.now();
+    const validFrom = new Date(now).toISOString();
+    const validUntil = new Date(now + durationHours * 3600 * 1000).toISOString();
+
+    const grant: DelegationGrant = {
+      delegationId: randomUUID(),
+      grantorId,
+      granteeId,
+      role,
+      validFrom,
+      validUntil,
+      active: true,
+    };
+    this.grants.set(grant.delegationId, grant);
+    return grant;
+  }
+
+  revokeDelegation(delegationId: string): boolean {
+    const grant = this.grants.get(delegationId);
+    if (!grant) return false;
+    grant.active = false;
+    return true;
+  }
+
+  canSignAs(signatoryId: string, targetRole: SignatoryRole): { authorized: boolean; viaDelegation?: DelegationGrant } {
+    const now = new Date();
+    for (const grant of this.grants.values()) {
+      if (grant.active && grant.granteeId === signatoryId && grant.role === targetRole) {
+        if (new Date(grant.validFrom) <= now && new Date(grant.validUntil) >= now) {
+          return { authorized: true, viaDelegation: grant };
+        }
+      }
+    }
+    return { authorized: false };
+  }
+}
+
+export const globalDelegationRegistry = new DelegationRegistry();
+
+
 
 
 
