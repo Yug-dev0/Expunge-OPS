@@ -7,6 +7,7 @@ import {BACKUP_BUCKET, POSTGRES_SCHEMA, SOURCE_BUCKETS, tableSchema} from './sch
 
 export {DemoDataset, seededDataset, loadDatasetFixture, DEFAULT_DATASET_FILE} from './dataset.js';
 export {RedisAdapter, InMemoryRedisClient, type RedisClient} from './redis.js';
+export {MongoAdapter, InMemoryMongoCollection, type MongoCollection, type MongoDatabase} from './mongodb.js';
 export type ConnectorContext = {demoMode: true; allowlistedHosts: string[]; allowlistedBuckets: string[]};
 export type BackupResourceEvidence = {resource:string;kind:'database'|'object';records:number;checksum:string};
 export type BackupResult = {backupId: string; checksum: string; resources: number; resourceEvidence?: BackupResourceEvidence[]; artifacts?: string[]; failures?: string[]};
