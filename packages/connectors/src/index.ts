@@ -9,6 +9,7 @@ export {DemoDataset, seededDataset, loadDatasetFixture, DEFAULT_DATASET_FILE} fr
 export {RedisAdapter, InMemoryRedisClient, type RedisClient} from './redis.js';
 export {MongoAdapter, InMemoryMongoCollection, type MongoCollection, type MongoDatabase} from './mongodb.js';
 export {KafkaTombstoneAdapter, InMemoryKafkaProducer, type KafkaProducer, type KafkaMessage} from './kafka.js';
+export {PoolHealthMonitor, type PoolMetrics} from './pool-monitor.js';
 export type ConnectorContext = {demoMode: true; allowlistedHosts: string[]; allowlistedBuckets: string[]};
 export type BackupResourceEvidence = {resource:string;kind:'database'|'object';records:number;checksum:string};
 export type BackupResult = {backupId: string; checksum: string; resources: number; resourceEvidence?: BackupResourceEvidence[]; artifacts?: string[]; failures?: string[]};
