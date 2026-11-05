@@ -11,6 +11,7 @@ export {MongoAdapter, InMemoryMongoCollection, type MongoCollection, type MongoD
 export {KafkaTombstoneAdapter, InMemoryKafkaProducer, type KafkaProducer, type KafkaMessage} from './kafka.js';
 export {PoolHealthMonitor, type PoolMetrics} from './pool-monitor.js';
 export {withRetry, type RetryOptions, defaultIsRetryable} from './retry.js';
+export {PostgresSchemaIntrospector, type IntrospectedTable, type IntrospectedColumn, type IntrospectedForeignKey} from './introspect.js';
 export type ConnectorContext = {demoMode: true; allowlistedHosts: string[]; allowlistedBuckets: string[]};
 export type BackupResourceEvidence = {resource:string;kind:'database'|'object';records:number;checksum:string};
 export type BackupResult = {backupId: string; checksum: string; resources: number; resourceEvidence?: BackupResourceEvidence[]; artifacts?: string[]; failures?: string[]};
