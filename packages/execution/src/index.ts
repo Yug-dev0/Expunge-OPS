@@ -37,3 +37,49 @@ export class ExecutionLedger {
   record(planHash: string, result: ExecutionResult) { const key = createHash('sha256').update(`${planHash}:${result.actionId}`).digest('hex'); if (!this.results.has(key)) this.results.set(key, result); return this.results.get(key)!; }
   all() { return [...this.results.values()]; }
 }
+
+// --- Token Bucket Rate Limiter for Destructive Operations ---
+export class TokenBucketRateLimiter {
+  private tokens: number;
+  private lastRefill: number;
+
+  constructor(
+    private readonly capacity = 3,
+    private readonly refillRatePerSecond = 3 / 60 // 3 tokens per 60s
+  ) {
+    this.tokens = capacity;
+    this.lastRefill = Date.now();
+  }
+
+  private refill(): void {
+    const now = Date.now();
+    const elapsedSeconds = (now - this.lastRefill) / 1000;
+    this.tokens = Math.min(this.capacity, this.tokens + elapsedSeconds * this.refillRatePerSecond);
+    this.lastRefill = now;
+  }
+
+  tryConsume(tokens = 1): { allowed: boolean; remainingTokens: number; retryAfterMs: number } {
+    this.refill();
+    if (this.tokens >= tokens) {
+      this.tokens -= tokens;
+      return { allowed: true, remainingTokens: Math.floor(this.tokens), retryAfterMs: 0 };
+    }
+
+    const needed = tokens - this.tokens;
+    const retryAfterMs = Math.ceil((needed / this.refillRatePerSecond) * 1000);
+    return { allowed: false, remainingTokens: Math.floor(this.tokens), retryAfterMs };
+  }
+
+  consumeOrThrow(tokens = 1): void {
+    const check = this.tryConsume(tokens);
+    if (!check.allowed) {
+      throw new Error(`Destructive rate limit exceeded. Retry after ${Math.ceil(check.retryAfterMs / 1000)} seconds.`);
+    }
+  }
+
+  reset(): void {
+    this.tokens = this.capacity;
+    this.lastRefill = Date.now();
+  }
+}
+
