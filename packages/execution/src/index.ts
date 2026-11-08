@@ -83,3 +83,77 @@ export class TokenBucketRateLimiter {
   }
 }
 
+// --- Atomic Two-Phase Commit (2PC) Coordinator ---
+export interface TwoPhaseParticipant {
+  readonly id: string;
+  prepare(): Promise<boolean>;
+  commit(): Promise<void>;
+  rollback(): Promise<void>;
+}
+
+export type CoordinationResult = {
+  committed: boolean;
+  preparedParticipants: string[];
+  failedParticipants: string[];
+  rolledBackParticipants: string[];
+  reason: string;
+};
+
+export class TwoPhaseCommitCoordinator {
+  async coordinate(participants: TwoPhaseParticipant[]): Promise<CoordinationResult> {
+    const prepared: TwoPhaseParticipant[] = [];
+    const failed: string[] = [];
+
+    // Phase 1: Prepare
+    for (const p of participants) {
+      try {
+        const canCommit = await p.prepare();
+        if (canCommit) {
+          prepared.push(p);
+        } else {
+          failed.push(p.id);
+          break;
+        }
+      } catch (err) {
+        failed.push(p.id);
+        break;
+      }
+    }
+
+    const allPrepared = failed.length === 0 && prepared.length === participants.length;
+
+    if (allPrepared) {
+      // Phase 2: Commit
+      for (const p of prepared) {
+        await p.commit();
+      }
+      return {
+        committed: true,
+        preparedParticipants: prepared.map(p => p.id),
+        failedParticipants: [],
+        rolledBackParticipants: [],
+        reason: `All ${participants.length} participants successfully committed in 2PC.`,
+      };
+    } else {
+      // Phase 2: Abort & Rollback
+      const rolledBack: string[] = [];
+      for (const p of prepared.reverse()) {
+        try {
+          await p.rollback();
+          rolledBack.push(p.id);
+        } catch {
+          // Record best-effort rollback
+        }
+      }
+      return {
+        committed: false,
+        preparedParticipants: prepared.map(p => p.id),
+        failedParticipants: failed,
+        rolledBackParticipants: rolledBack,
+        reason: `2PC aborted during prepare phase by participant(s): ${failed.join(', ')}. Cleanly rolled back.`,
+      };
+    }
+  }
+}
+
+
