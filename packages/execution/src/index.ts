@@ -156,4 +156,63 @@ export class TwoPhaseCommitCoordinator {
   }
 }
 
+// --- Dry-Run Diff Inspection Engine ---
+export type ExecutionDiffEntry = {
+  actionId: string;
+  system: string;
+  resource: string;
+  actionType: 'delete' | 'anonymize' | 'retain';
+  recordCount: number;
+  selector: string;
+  diffSummary: string;
+};
+
+export type ExecutionDiffSummary = {
+  totalActions: number;
+  totalDeletedRecords: number;
+  totalRedactedRecords: number;
+  entries: ExecutionDiffEntry[];
+  diffText: string;
+};
+
+export function generateExecutionDiff(actions: DeletionAction[]): ExecutionDiffSummary {
+  let totalDeleted = 0;
+  let totalRedacted = 0;
+  const entries: ExecutionDiffEntry[] = [];
+  const textLines: string[] = ['--- EXPUNGE-OPS EXECUTION DIFF ---'];
+
+  for (const a of actions) {
+    if (a.actionType === 'delete') {
+      totalDeleted += a.recordCount;
+      textLines.push(`[-] DELETE ${a.recordCount} rows FROM ${a.system}.${a.resource} WHERE (${a.selector})`);
+    } else if (a.actionType === 'anonymize') {
+      totalRedacted += a.recordCount;
+      textLines.push(`[~] REDACT ${a.recordCount} rows IN ${a.system}.${a.resource} (${a.reason})`);
+    } else {
+      textLines.push(`[=] RETAIN ${a.recordCount} rows IN ${a.system}.${a.resource} (${a.reason})`);
+    }
+
+    entries.push({
+      actionId: a.id,
+      system: a.system,
+      resource: a.resource,
+      actionType: a.actionType,
+      recordCount: a.recordCount,
+      selector: a.selector,
+      diffSummary: `${a.actionType.toUpperCase()} ${a.recordCount} record(s) on ${a.system}.${a.resource}`,
+    });
+  }
+
+  textLines.push(`Total impact: -${totalDeleted} deleted, ~${totalRedacted} redacted across ${actions.length} action(s).`);
+
+  return {
+    totalActions: actions.length,
+    totalDeletedRecords: totalDeleted,
+    totalRedactedRecords: totalRedacted,
+    entries,
+    diffText: textLines.join('\n'),
+  };
+}
+
+
 
