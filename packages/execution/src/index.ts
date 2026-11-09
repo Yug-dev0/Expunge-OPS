@@ -266,6 +266,64 @@ export class SlidingWindowDeduplicationCache {
   }
 }
 
+// --- Circuit Breaker Pattern for Anomaly & Failure Spikes ---
+export type CircuitBreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+
+export class ExecutionCircuitBreaker {
+  private state: CircuitBreakerState = 'CLOSED';
+  private consecutiveFailures = 0;
+  private nextAttemptTimestamp = 0;
+
+  constructor(
+    private readonly failureThreshold = 3,
+    private readonly resetTimeoutMs = 10_000
+  ) {}
+
+  getState(): CircuitBreakerState {
+    if (this.state === 'OPEN' && Date.now() >= this.nextAttemptTimestamp) {
+      this.state = 'HALF_OPEN';
+    }
+    return this.state;
+  }
+
+  recordSuccess(): void {
+    this.consecutiveFailures = 0;
+    this.state = 'CLOSED';
+  }
+
+  recordFailure(): void {
+    this.consecutiveFailures++;
+    if (this.consecutiveFailures >= this.failureThreshold) {
+      this.state = 'OPEN';
+      this.nextAttemptTimestamp = Date.now() + this.resetTimeoutMs;
+    }
+  }
+
+  async execute<T>(actionFn: () => Promise<T>): Promise<T> {
+    const currentState = this.getState();
+    if (currentState === 'OPEN') {
+      const waitSec = Math.ceil((this.nextAttemptTimestamp - Date.now()) / 1000);
+      throw new Error(`Execution circuit breaker is OPEN due to ${this.consecutiveFailures} consecutive failures. Halted for ${waitSec}s.`);
+    }
+
+    try {
+      const result = await actionFn();
+      this.recordSuccess();
+      return result;
+    } catch (err) {
+      this.recordFailure();
+      throw err;
+    }
+  }
+
+  reset(): void {
+    this.state = 'CLOSED';
+    this.consecutiveFailures = 0;
+    this.nextAttemptTimestamp = 0;
+  }
+}
+
+
 
 
 
