@@ -214,5 +214,58 @@ export function generateExecutionDiff(actions: DeletionAction[]): ExecutionDiffS
   };
 }
 
+// --- Sliding-Window Idempotency Deduplication Cache ---
+export type CacheEntry = {
+  key: string;
+  expiresAt: number;
+  metadata?: Record<string, unknown>;
+};
+
+export class SlidingWindowDeduplicationCache {
+  private entries = new Map<string, CacheEntry>();
+
+  constructor(private readonly defaultTtlMs = 15 * 60_000) {}
+
+  has(key: string): boolean {
+    const entry = this.entries.get(key);
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+      this.entries.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  set(key: string, ttlMs = this.defaultTtlMs, metadata?: Record<string, unknown>): void {
+    this.entries.set(key, {
+      key,
+      expiresAt: Date.now() + ttlMs,
+      metadata,
+    });
+  }
+
+  delete(key: string): boolean {
+    return this.entries.delete(key);
+  }
+
+  cleanup(): number {
+    const now = Date.now();
+    let purged = 0;
+    for (const [key, entry] of this.entries.entries()) {
+      if (now > entry.expiresAt) {
+        this.entries.delete(key);
+        purged++;
+      }
+    }
+    return purged;
+  }
+
+  size(): number {
+    this.cleanup();
+    return this.entries.size;
+  }
+}
+
+
 
 
