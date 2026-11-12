@@ -82,3 +82,36 @@ export function generateVerifiableCertificate(
   };
 }
 
+// --- Tamper-Evident QR Code Payload Generator ---
+export type CertificateQrPayload = {
+  v: number;
+  id: string;
+  c: string; // customerId
+  ph: string; // planHash prefix
+  mr: string; // merkleRoot prefix
+  sig: string; // signature prefix
+  verifyUrl: string;
+};
+
+export function generateCertificateQrPayload(
+  cert: VerifiableErasureCertificate,
+  publicVerifyBaseUrl = 'https://verify.expungeops.dev'
+): CertificateQrPayload {
+  const shortId = cert.id.replace('urn:uuid:', '');
+  const ph = cert.credentialSubject.planHash.substring(0, 16);
+  const mr = cert.credentialSubject.merkleAuditRoot.substring(0, 16);
+  const sig = cert.proof.jws.split('..')[1]?.substring(0, 16) ?? 'SIG';
+  const verifyUrl = `${publicVerifyBaseUrl}/v1/verify?cert=${encodeURIComponent(shortId)}&sig=${encodeURIComponent(sig)}`;
+
+  return {
+    v: 1,
+    id: shortId,
+    c: cert.credentialSubject.customerId,
+    ph,
+    mr,
+    sig,
+    verifyUrl,
+  };
+}
+
+
