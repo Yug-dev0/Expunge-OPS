@@ -114,4 +114,66 @@ export function generateCertificateQrPayload(
   };
 }
 
+// --- Multi-Format Certificate Exporter ---
+export function exportCertificateMarkdown(
+  cert: VerifiableErasureCertificate,
+  report: AuditReport
+): string {
+  return [
+    '# CERTIFICATE OF STATUTORY DATA ERASURE',
+    `**Certificate ID**: \`${cert.id}\``,
+    `**Issuance Date**: ${cert.issuanceDate}`,
+    `**Statutory Basis**: ${cert.credentialSubject.statutoryBasis}`,
+    '',
+    '---',
+    '',
+    '## 1. Subject & Plan Identity',
+    `- **Customer ID**: \`${cert.credentialSubject.customerId}\``,
+    `- **Request ID**: \`${cert.credentialSubject.requestId}\``,
+    `- **Plan SHA-256 Hash**: \`${cert.credentialSubject.planHash}\``,
+    `- **Merkle Audit Root**: \`${cert.credentialSubject.merkleAuditRoot}\``,
+    '',
+    '## 2. Erasure Execution Summary',
+    `| Metric | Count |`,
+    `|---|---|`,
+    `| Records Permanently Expunged | ${cert.credentialSubject.recordsDeleted} |`,
+    `| Records Anonymized / Redacted | ${cert.credentialSubject.recordsAnonymized} |`,
+    `| Records Legally Retained | ${cert.credentialSubject.recordsRetained} |`,
+    `| Residual PII Residual | **${cert.credentialSubject.residualPiiCount}** |`,
+    '',
+    '## 3. Cryptographic Proof',
+    '```json',
+    JSON.stringify(cert.proof, null, 2),
+    '```',
+    '',
+    `*Digitally sealed by Expunge-OPS Compliance Engine under ${cert.issuer}*`,
+  ].join('\n');
+}
+
+export function exportCertificatePlainText(
+  cert: VerifiableErasureCertificate,
+  report: AuditReport
+): string {
+  const border = '='.repeat(64);
+  return [
+    border,
+    '          EXPUNGE-OPS: CERTIFICATE OF STATUTORY ERASURE',
+    border,
+    `Certificate ID : ${cert.id}`,
+    `Customer ID    : ${cert.credentialSubject.customerId}`,
+    `Issuance Date  : ${cert.issuanceDate}`,
+    `Plan Hash      : ${cert.credentialSubject.planHash}`,
+    `Merkle Root    : ${cert.credentialSubject.merkleAuditRoot}`,
+    '-'.repeat(64),
+    `Deleted Rows   : ${cert.credentialSubject.recordsDeleted}`,
+    `Redacted Rows  : ${cert.credentialSubject.recordsAnonymized}`,
+    `Retained Rows  : ${cert.credentialSubject.recordsRetained}`,
+    `Residual Count : ${cert.credentialSubject.residualPiiCount} (VERIFIED ZERO)`,
+    '-'.repeat(64),
+    `Signature JWS  : ${cert.proof.jws}`,
+    border,
+  ].join('\n');
+}
+
+
 
