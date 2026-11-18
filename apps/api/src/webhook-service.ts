@@ -161,3 +161,58 @@ export class WebhookService {
 }
 
 export const globalWebhookService = new WebhookService();
+
+// --- Webhook Dead-Letter Queue (DLQ) & Retry Orchestration ---
+export type DeadLetterEntry = {
+  id: string;
+  subscriptionId: string;
+  url: string;
+  event: string;
+  payloadStr: string;
+  attempts: number;
+  lastError: string;
+  failedAt: string;
+  redelivered: boolean;
+};
+
+export class WebhookDeadLetterQueue {
+  private queue: Map<string, DeadLetterEntry> = new Map();
+
+  enqueue(entry: Omit<DeadLetterEntry, 'id' | 'failedAt' | 'redelivered'>): DeadLetterEntry {
+    const id = `dlq-${randomUUID().substring(0, 8)}`;
+    const dlqEntry: DeadLetterEntry = {
+      ...entry,
+      id,
+      failedAt: new Date().toISOString(),
+      redelivered: false,
+    };
+    this.queue.set(id, dlqEntry);
+    return dlqEntry;
+  }
+
+  list(): DeadLetterEntry[] {
+    return Array.from(this.queue.values());
+  }
+
+  get(id: string): DeadLetterEntry | undefined {
+    return this.queue.get(id);
+  }
+
+  markRedelivered(id: string): boolean {
+    const entry = this.queue.get(id);
+    if (!entry) return false;
+    entry.redelivered = true;
+    return true;
+  }
+
+  purge(id: string): boolean {
+    return this.queue.delete(id);
+  }
+
+  clear(): void {
+    this.queue.clear();
+  }
+}
+
+export const globalWebhookDLQ = new WebhookDeadLetterQueue();
+
