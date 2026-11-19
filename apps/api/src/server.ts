@@ -18,6 +18,7 @@ import {auditLog, describePolicies, listCustomers, listRequests, listSystems, ov
 import {createAiEngine} from './agent/claude.js';
 import {interpretCommand} from './agent/interpret.js';
 import {ErasureAgent, type AgentEvent} from './agent/graph.js';
+import {globalMetrics} from './metrics.js';
 
 if (process.env.EXPUNGEOPS_START_SERVER === 'true' || process.env.ERASEROPS_START_SERVER === 'true') loadEnvFile();
 const runtimeConfig = loadConfig(process.env);
@@ -54,6 +55,10 @@ export const agent = new ErasureAgent({engine: aiEngine, workflows, tools: {runt
 const aiStatus = () => aiEngine.kind === 'claude' ? {engine: 'claude', model: aiEngine.model} : {engine: 'rules', reason: aiEngine.reason};
 
 app.get('/health', (_req, res) => res.json({ok: true, mode: runtimeConfig.connectorMode, allowlist: runtimeConfig.allowlistedSystems}));
+app.get('/metrics', (_req, res) => {
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4');
+  res.send(globalMetrics.renderPrometheus());
+});
 app.get('/api/overview', route(() => overview(readDeps)));
 app.get('/api/customers', route(() => listCustomers(readDeps)));
 app.get('/api/systems', route(() => listSystems(readDeps)));
