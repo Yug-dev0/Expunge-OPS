@@ -19,6 +19,7 @@ import {createAiEngine} from './agent/claude.js';
 import {interpretCommand} from './agent/interpret.js';
 import {ErasureAgent, type AgentEvent} from './agent/graph.js';
 import {globalMetrics} from './metrics.js';
+import {generateOpenApiSpec, renderDocsHtml} from './openapi.js';
 
 if (process.env.EXPUNGEOPS_START_SERVER === 'true' || process.env.ERASEROPS_START_SERVER === 'true') loadEnvFile();
 const runtimeConfig = loadConfig(process.env);
@@ -100,6 +101,11 @@ app.get('/health/ready', async (_req, res) => {
 app.get('/metrics', (_req, res) => {
   res.setHeader('Content-Type', 'text/plain; version=0.0.4');
   res.send(globalMetrics.renderPrometheus());
+});
+app.get('/api/openapi.json', (_req, res) => res.json(generateOpenApiSpec()));
+app.get('/api/docs', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html');
+  res.send(renderDocsHtml());
 });
 app.get('/api/overview', route(() => overview(readDeps)));
 app.get('/api/customers', route(() => listCustomers(readDeps)));
