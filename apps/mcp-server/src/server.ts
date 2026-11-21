@@ -2,7 +2,10 @@ import {z} from 'zod';
 import {createMockConnectors, type Connector, type ConnectorContext} from '../../../packages/connectors/src/index.js';
 import {POSTGRES_SCHEMA, SOURCE_BUCKETS} from '../../../packages/connectors/src/schema.js';
 import type {DeletionAction} from '../../../packages/shared/src/index.js';
-export const SAFE_TOOLS=['discover_customer_postgres','discover_customer_s3','inspect_database_schema','inspect_foreign_keys','inspect_object_metadata','count_customer_records','preview_deletion','calculate_dependencies','rescan_customer','generate_report_data'] as const;
+import {ruleFor} from '../../../packages/policy-engine/src/retention-policy.js';
+import {globalLegalHoldRegistry} from '../../../packages/policy-engine/src/index.js';
+
+export const SAFE_TOOLS=['discover_customer_postgres','discover_customer_s3','inspect_database_schema','inspect_foreign_keys','inspect_object_metadata','count_customer_records','preview_deletion','calculate_dependencies','rescan_customer','generate_report_data','evaluate_retention_policy','query_legal_holds'] as const;
 export const REVERSIBLE_TOOLS=['create_customer_backup','export_customer_snapshot','create_verification_snapshot'] as const;
 export const DESTRUCTIVE_TOOLS=['delete_postgres_records','anonymize_postgres_records','delete_s3_objects'] as const;
 export const destructiveInput=z.object({customerId:z.string().regex(/^CUST-\d{4}$/),resource:z.string().regex(/^[A-Za-z0-9_.-]+$/).min(1).max(100),strategy:z.enum(['DELETE','ANONYMIZE']),requestId:z.string().uuid(),approvalId:z.string().uuid(),planHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict();
@@ -42,6 +45,8 @@ export async function executeMcpTool(tool:string,input:unknown,context:ToolAutho
     if (tool==='calculate_dependencies') return [...(runtime.postgres.inspectDependencies ? await runtime.postgres.inspectDependencies(customer.customerId) : []),...(runtime.minio.inspectDependencies ? await runtime.minio.inspectDependencies(customer.customerId) : [])];
     if (tool==='rescan_customer') return await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)]);
     if (tool==='generate_report_data') return {customerId:customer.customerId,assets:[...postgresAssets,...minioAssets],verification:await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)])};
+    if (tool==='evaluate_retention_policy') { const res = (checked as any).resource || 'users'; const sys = (SOURCE_BUCKETS as readonly string[]).includes(res) ? 'MinIO' : 'PostgreSQL'; return ruleFor(sys, res); }
+    if (tool==='query_legal_holds') { return globalLegalHoldRegistry.getActiveHoldsForCustomer(customer.customerId); }
     if (tool==='create_customer_backup' || tool==='export_customer_snapshot') { const snapshotId=`mcp-${customer.customerId}-${Date.now()}`; return await Promise.all([runtime.postgres.backupCustomerData(customer.customerId,snapshotId),runtime.minio.backupCustomerData(customer.customerId,snapshotId)]); }
     if (tool==='create_verification_snapshot') return await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)]);
   }
