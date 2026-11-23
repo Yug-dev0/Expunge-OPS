@@ -8,8 +8,8 @@ import {interpretCommand, type Intent} from './interpret.js';
 import {AGENT_TOOLS, runAgentTool, type ToolContext, type ToolOutcome} from './tools.js';
 
 /* ---------------- Shapes shared with the console ---------------- */
-export type AgentNode = 'understand' | 'investigate' | 'assess' | 'propose' | 'await_approval' | 'execute' | 'reject' | 'brief';
-export const NODE_LABEL: Record<AgentNode, string> = {understand: 'Intake agent', investigate: 'Discovery agent', assess: 'Risk agent', propose: 'Planner', await_approval: 'Human checkpoint', execute: 'Executor', reject: 'Executor', brief: 'Reporter'};
+export type AgentNode = 'understand' | 'investigate' | 'assess' | 'propose' | 'await_approval' | 'execute' | 'reject' | 'brief' | 'forensic_verify';
+export const NODE_LABEL: Record<AgentNode, string> = {understand: 'Intake agent', investigate: 'Discovery agent', assess: 'Risk agent', propose: 'Planner', await_approval: 'Human checkpoint', execute: 'Executor', reject: 'Executor', brief: 'Reporter', forensic_verify: 'Forensic auditor'};
 export type Assessment = {risk: 'low' | 'medium' | 'high'; blockers: string[]; notes: string[]};
 export type Briefing = {headline: string; summary: string; findings: string[]; risks: string[]; nextStep: string};
 export type ApprovalRequest = {requestId: string; customerId: string; planHash: string; deletable: number; anonymized: number; retained: number; systems: number; expiresHint: string};

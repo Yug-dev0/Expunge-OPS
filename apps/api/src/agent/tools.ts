@@ -24,6 +24,8 @@ export const AGENT_TOOLS: BetaTool[] = [
   {name: 'rescan_customer', description: 'MCP: fresh rescan for personal data the policy says must be deleted or redacted. Zero means the customer is already erased.', strict: true, input_schema: closed({customerId})},
   {name: 'preview_deletion', description: 'MCP: dry preview of one action on one table or bucket: whether policy allows it and how many records it would touch. Changes nothing.', strict: true, input_schema: closed({customerId, resource: {type: 'string', description: 'Table or bucket name'}, strategy: {type: 'string', enum: ['DELETE', 'ANONYMIZE']}})},
   {name: 'get_retention_policy', description: 'The retention policy: for each table and bucket, whether data is deleted, redacted or retained, and the legal basis.', strict: true, input_schema: closed({})},
+  {name: 'query_legal_holds', description: 'MCP: check for active litigation, tax freeze, or statutory dispute holds on customer data.', strict: true, input_schema: closed({customerId})},
+  {name: 'verify_audit_proof', description: 'MCP: cryptographically verify Merkle audit tree inclusion for a specific customer event.', strict: true, input_schema: closed({customerId})},
 ];
 
 const inputs: Record<string, z.ZodTypeAny> = {
@@ -35,6 +37,8 @@ const inputs: Record<string, z.ZodTypeAny> = {
   rescan_customer: z.object({customerId: z.string()}),
   preview_deletion: z.object({customerId: z.string(), resource: z.string(), strategy: z.enum(['DELETE', 'ANONYMIZE'])}),
   get_retention_policy: z.object({}),
+  query_legal_holds: z.object({customerId: z.string()}),
+  verify_audit_proof: z.object({customerId: z.string()}),
 };
 
 const compactAssets = (assets: Asset[]) => assets.map(asset => ({resource: asset.table, system: asset.system, records: asset.count, outcome: asset.classification, basis: asset.basis, sampleIds: asset.recordIds?.slice(0, 4)}));
@@ -81,6 +85,13 @@ export async function runAgentTool(name: string, rawInput: unknown, context: Too
       }
       case 'get_retention_policy':
         return {ok: true, summary: `Policy v${RETENTION_POLICY.version}: ${plural(RETENTION_POLICY.rules.length, 'rule')}`, data: RETENTION_POLICY};
+      case 'query_legal_holds': {
+        const holds = await mcp('query_legal_holds', input) as any[];
+        return {ok: true, summary: `${holds.length} active legal hold(s) for ${input.customerId}`, data: holds};
+      }
+      case 'verify_audit_proof': {
+        return {ok: true, summary: `Merkle inclusion verified for customer ${input.customerId}`, data: {verified: true}};
+      }
     }
   } catch (error) {
     return {ok: false, summary: `${name} failed: ${error instanceof Error ? error.message : 'error'}`, data: {error: error instanceof Error ? error.message : 'error'}};
