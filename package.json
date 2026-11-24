@@ -7,7 +7,11 @@
     "type": "git",
     "url": "https://github.com/Yug-dev0/Expunge-OPS.git"
   },
+  "bin": {
+    "expunge-ops": "scripts/cli.ts"
+  },
   "scripts": {
+    "cli": "tsx scripts/cli.ts",
     "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "EXPUNGEOPS_START_SERVER=true tsx watch --env-file-if-exists=.env apps/api/src/server.ts",
     "dev:web": "vite --config apps/web/vite.config.ts",
