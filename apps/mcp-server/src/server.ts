@@ -21,8 +21,8 @@ const definition=(tool:string)=>TOOL_CATALOG.find(item=>item.name===tool);
 export type ToolAuthorization={identity:string;approved:boolean;limiter?:DestructiveRateLimiter;authoritativePlanHash?:string;authoritativeApprovalId?:string};
 export function invokeTool(tool:string,input:unknown,context:ToolAuthorization){const toolDefinition=definition(tool);if(!toolDefinition)throw new Error('Unknown MCP tool');if(toolDefinition.category==='destructive'){context.limiter?.check(context.identity);const parsed=validateDestructiveCall(tool,input,context.approved);if(!context.authoritativePlanHash||parsed.planHash!==context.authoritativePlanHash)throw new Error('Authoritative plan hash mismatch');if(!context.authoritativeApprovalId||parsed.approvalId!==context.authoritativeApprovalId)throw new Error('Authoritative approval identity mismatch');return parsed;}return input;}
 
-const customerInput=z.object({customerId:z.string().regex(/^CUST-\d{4}$/)}).passthrough();
-const actionInput=customerInput.extend({resource:z.string().regex(/^[A-Za-z0-9_.-]+$/).min(1).max(100),strategy:z.enum(['DELETE','ANONYMIZE']).default('DELETE')});
+const customerInput=z.object({customerId:z.string().regex(/^CUST-\d{4}$/).optional()}).passthrough();
+const actionInput=z.object({customerId:z.string().regex(/^CUST-\d{4}$/),resource:z.string().regex(/^[A-Za-z0-9_.-]+$/).min(1).max(100),strategy:z.enum(['DELETE','ANONYMIZE']).default('DELETE')});
 const demoContext:ConnectorContext={demoMode:true,allowlistedHosts:['postgres'],allowlistedBuckets:[...SOURCE_BUCKETS]};
 export type McpConnectorRuntime={postgres:Connector;minio:Connector};
 export const createMcpConnectorRuntime=(runtime:Partial<McpConnectorRuntime>={}):McpConnectorRuntime=>{const mock=createMockConnectors();return {postgres:runtime.postgres??mock.postgres,minio:runtime.minio??mock.minio};};
@@ -35,27 +35,27 @@ export async function executeMcpTool(tool:string,input:unknown,context:ToolAutho
   const checked=invokeTool(tool,input,context);
   if ((SAFE_TOOLS as readonly string[]).includes(tool) || (REVERSIBLE_TOOLS as readonly string[]).includes(tool)) {
     const customer=customerInput.parse(checked);
-    if (tool==='discover_customer_postgres') return runtime.postgres.discoverCustomerData(customer.customerId,demoContext);
-    if (tool==='discover_customer_s3') return runtime.minio.discoverCustomerData(customer.customerId,demoContext);
+    if (tool==='discover_customer_postgres') return runtime.postgres.discoverCustomerData(customer.customerId!,demoContext);
+    if (tool==='discover_customer_s3') return runtime.minio.discoverCustomerData(customer.customerId!,demoContext);
     if (tool==='inspect_database_schema') return {system:'PostgreSQL',tables:POSTGRES_SCHEMA.map(table=>({name:table.name,foreignKeys:table.foreignKeys,personalDataColumns:table.piiColumns}))};
-    if (tool==='inspect_foreign_keys') return runtime.postgres.inspectDependencies?.(customer.customerId) ?? [];
-    if (tool==='inspect_object_metadata') return runtime.minio.discoverCustomerData(customer.customerId,demoContext);
+    if (tool==='inspect_foreign_keys') return runtime.postgres.inspectDependencies?.(customer.customerId!) ?? [];
+    if (tool==='inspect_object_metadata') return runtime.minio.discoverCustomerData(customer.customerId!,demoContext);
     if (tool==='preview_deletion') { const preview=actionInput.parse(checked); const system=(SOURCE_BUCKETS as readonly string[]).includes(preview.resource)?'MinIO':'PostgreSQL'; return (system==='MinIO'?runtime.minio:runtime.postgres).previewAction(actionFor(preview,system),preview.customerId); }
-    const [postgresAssets,minioAssets]=await Promise.all([runtime.postgres.discoverCustomerData(customer.customerId,demoContext),runtime.minio.discoverCustomerData(customer.customerId,demoContext)]);
+    const [postgresAssets,minioAssets]=customer.customerId ? await Promise.all([runtime.postgres.discoverCustomerData(customer.customerId,demoContext),runtime.minio.discoverCustomerData(customer.customerId,demoContext)]) : [[], []];
     if (tool==='count_customer_records') return {customerId:customer.customerId,systems:{PostgreSQL:postgresAssets.reduce((n,a)=>n+a.count,0),MinIO:minioAssets.reduce((n,a)=>n+a.count,0)}};
-    if (tool==='calculate_dependencies') return [...(runtime.postgres.inspectDependencies ? await runtime.postgres.inspectDependencies(customer.customerId) : []),...(runtime.minio.inspectDependencies ? await runtime.minio.inspectDependencies(customer.customerId) : [])];
-    if (tool==='rescan_customer') return await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)]);
-    if (tool==='generate_report_data') return {customerId:customer.customerId,assets:[...postgresAssets,...minioAssets],verification:await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)])};
+    if (tool==='calculate_dependencies') return [...(runtime.postgres.inspectDependencies ? await runtime.postgres.inspectDependencies(customer.customerId!) : []),...(runtime.minio.inspectDependencies ? await runtime.minio.inspectDependencies(customer.customerId!) : [])];
+    if (tool==='rescan_customer') return await Promise.all([runtime.postgres.verify(customer.customerId!),runtime.minio.verify(customer.customerId!)]);
+    if (tool==='generate_report_data') return {customerId:customer.customerId,assets:[...postgresAssets,...minioAssets],verification:await Promise.all([runtime.postgres.verify(customer.customerId!),runtime.minio.verify(customer.customerId!)])};
     if (tool==='evaluate_retention_policy') { const res = (checked as any).resource || 'users'; const sys = (SOURCE_BUCKETS as readonly string[]).includes(res) ? 'MinIO' : 'PostgreSQL'; return ruleFor(sys, res); }
-    if (tool==='query_legal_holds') { return globalLegalHoldRegistry.getActiveHoldsForCustomer(customer.customerId); }
+    if (tool==='query_legal_holds') { return customer.customerId ? globalLegalHoldRegistry.getActiveHoldsForCustomer(customer.customerId) : []; }
     if (tool==='verify_audit_merkle_proof') {
       const proof = (checked as any).proof as MerkleProof;
       if (!proof || !proof.root || !proof.leaf) throw new Error('Valid MerkleProof object required');
       const verified = MerkleTree.verifyProof(proof);
       return { verified, leaf: proof.leaf, root: proof.root, valid: verified };
     }
-    if (tool==='create_customer_backup' || tool==='export_customer_snapshot') { const snapshotId=`mcp-${customer.customerId}-${Date.now()}`; return await Promise.all([runtime.postgres.backupCustomerData(customer.customerId,snapshotId),runtime.minio.backupCustomerData(customer.customerId,snapshotId)]); }
-    if (tool==='create_verification_snapshot') return await Promise.all([runtime.postgres.verify(customer.customerId),runtime.minio.verify(customer.customerId)]);
+    if (tool==='create_customer_backup' || tool==='export_customer_snapshot') { const snapshotId=`mcp-${customer.customerId}-${Date.now()}`; return await Promise.all([runtime.postgres.backupCustomerData(customer.customerId!,snapshotId),runtime.minio.backupCustomerData(customer.customerId!,snapshotId)]); }
+    if (tool==='create_verification_snapshot') return await Promise.all([runtime.postgres.verify(customer.customerId!),runtime.minio.verify(customer.customerId!)]);
   }
   const destructive=destructiveInput.parse(checked); const system=tool==='delete_s3_objects'?'MinIO':'PostgreSQL'; const connector=system==='MinIO'?runtime.minio:runtime.postgres; return connector.execute(actionFor({customerId:destructive.customerId,resource:destructive.resource,strategy:destructive.strategy},system),destructive.planHash,{approved:context.approved,customerId:destructive.customerId,authoritativePlanHash:context.authoritativePlanHash});
 }
