@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {Link, NavLink, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {BookOpen, Bot, Database, Inbox, LayoutDashboard, ListChecks, RotateCcw, ScrollText, Search, UserRound, Users} from 'lucide-react';
+import {BookOpen, Bot, Database, Inbox, LayoutDashboard, ListChecks, RotateCcw, ScrollText, Search, ShieldCheck, UserRound, Users} from 'lucide-react';
 import {api} from '../api';
 import {useOperator} from '../operator';
 import {CommandPalette} from '../components/CommandPalette';
@@ -19,6 +19,7 @@ const NAV = [
   {to: '/console/systems', label: 'Systems', icon: Database},
   {to: '/console/policies', label: 'Policies', icon: BookOpen},
   {to: '/console/audit', label: 'Audit log', icon: ScrollText},
+  {to: '/console/verification', label: 'Verifications', icon: ShieldCheck},
 ];
 
 export default function ConsoleLayout() {

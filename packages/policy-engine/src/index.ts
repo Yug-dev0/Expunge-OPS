@@ -113,6 +113,13 @@ export function assertReadyForExecution(i:PolicyInput){const failures:string[]=[
 export function validateAction(action:DeletionAction){if(!action.selector||/[;']/.test(action.selector))throw new Error('Structured selector required; arbitrary SQL is forbidden');if(action.actionType==='delete'&&!action.reversible&&action.risk==='high'&&!action.verification)throw new Error('High-risk deletion requires verification criteria');return action;}
 export type DestructiveExecutionRequest={requestId:string;approvalId:string;planHash:string;authoritativeRequestId:string;authoritativeApprovalId:string;authoritativePlanHash:string};
 export function assertDestructiveExecutionRequest(input:DestructiveExecutionRequest){const failures:string[]=[];if(!input.requestId||input.requestId!==input.authoritativeRequestId)failures.push('request ID mismatch');if(!input.approvalId||input.approvalId!==input.authoritativeApprovalId)failures.push('approval ID mismatch');if(!/^[a-f0-9]{64}$/.test(input.planHash)||input.planHash!==input.authoritativePlanHash)failures.push('plan hash mismatch');if(failures.length)throw new Error(`Destructive execution blocked: ${failures.join('; ')}`);return true;}
+export function assertRescanVerified(results: Array<{system: string; verified?: boolean; remainingMatches?: number}>): boolean {
+  const failed = results.filter(r => !r.verified || (r.remainingMatches !== undefined && r.remainingMatches > 0));
+  if (failed.length > 0) {
+    throw new Error(`Execution blocked: remaining matches detected in ${failed.map(f => `${f.system}=${f.remainingMatches ?? 1}`).join(', ')}`);
+  }
+  return true;
+}
 // --- Field-Level Masking & Anonymization Engine ---
 export type MaskingStrategy = 'sha256_hash' | 'redact_character' | 'tokenize' | 'zero_number' | 'nullify' | 'pseudonymize';
 

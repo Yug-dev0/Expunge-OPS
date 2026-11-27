@@ -2,6 +2,7 @@ import {Route, Routes} from 'react-router-dom';
 import ConsoleLayout from './ConsoleLayout';
 import RequestDetail from './RequestDetail';
 import AgentPage from './AgentPage';
+import VerificationPage from './VerificationPage';
 import {Approvals, AuditLog, Customers, NewRequestPage, Overview, Policies, Requests, Systems} from './pages';
 import '../styles/console.css';
 
@@ -18,6 +19,7 @@ export default function ConsoleRoutes() {
       <Route path="systems" element={<Systems />} />
       <Route path="policies" element={<Policies />} />
       <Route path="audit" element={<AuditLog />} />
+      <Route path="verification" element={<VerificationPage />} />
     </Route>
   </Routes>;
 }
