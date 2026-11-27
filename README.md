@@ -14,7 +14,8 @@
   <img alt="OpenAI gpt-5.5" src="https://img.shields.io/badge/OpenAI-gpt--5.5-f59e0b?logo=openai&logoColor=white&labelColor=0d1117">
   <img alt="Claude Supported" src="https://img.shields.io/badge/Claude-Opus--5.5-d97706?logo=anthropic&logoColor=white&labelColor=0d1117">
   <img alt="Voice commands" src="https://img.shields.io/badge/voice-Web%20Speech%20API-8b5cf6?labelColor=0d1117">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-194%20passed-10b981?logo=vitest&logoColor=white&labelColor=0d1117">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-268%20passed-10b981?logo=vitest&logoColor=white&labelColor=0d1117">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.1.0-blue?labelColor=0d1117">
 </p>
 
 <h2 align="center">Expunge-OPS</h2>
@@ -162,6 +163,29 @@ Add this configuration to your `claude_desktop_config.json`:
     }
   }
 }
+```
+
+---
+
+### Option E: Standalone CLI Automation (CI/CD)
+
+Expunge-OPS provides a standalone CLI tool `expunge-ops` for automation and script-driven privacy audits:
+
+```bash
+# Display CLI commands and options
+npm run cli -- help
+
+# Discover customer footprint across all active connectors
+npm run cli -- discover CUST-1042
+
+# Generate canonical deletion plan and SHA-256 hash
+npm run cli -- plan CUST-1042
+
+# Deep introspect database schema and detect PII attributes
+npm run cli -- inspect-schema
+
+# Run forensic rescan to verify zero residual personal data
+npm run cli -- rescan CUST-1042
 ```
 
 ---
@@ -489,7 +513,7 @@ cp .env.example .env
 
 ## 🧪 Comprehensive Verification Suite
 
-Expunge-OPS includes a rigorous automated test suite comprising 194+ passing unit, contract, and lifecycle tests, plus end-to-end integration tests:
+Expunge-OPS includes a rigorous automated test suite comprising 268+ passing unit, contract, and lifecycle tests, plus end-to-end integration tests:
 
 ```bash
 # Run type checking, unit tests, and production build
@@ -514,6 +538,13 @@ pytest backend
 - **Backup Tamper Detection**: Tests ensuring corrupted or altered backups are rejected during read-back.
 - **Zero-Residual Rescan Invariant**: Verification that mock connectors claiming deletion without executing are immediately caught and flagged by the rescan validator.
 - **Tamper-Evident Hash Chain**: Unit tests confirming that modifying an audit event invalidates all downstream event hashes.
+- **Multi-Store Connectors**: Redis session purge, MongoDB nested document erasure, Kafka tombstones, and S3 version deletion.
+- **Two-Phase Commit (2PC)**: Atomic multi-store deletion orchestrator with rollback on partial connector failure.
+- **W3C Verifiable Credentials**: Cryptographically signed JSON-LD and QR code payloads for certificates of erasure.
+
+### Architectural Decisions & Compliance
+- **[Architecture Decision Records (ADRs)](docs/adr/)**: Comprehensive records of design choices (ADRs 0001–0005).
+- **[Statutory Compliance Matrix](docs/compliance-matrix.md)**: Detailed mapping of GDPR, CCPA, LGPD, HIPAA, and PIPEDA mandates into technical controls.
 
 ---
 
